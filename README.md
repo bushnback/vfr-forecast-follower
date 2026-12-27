@@ -29,13 +29,7 @@ With Docker and its Compose plugin, in this folder:
     cp .env.example .env        # then add your contact details
     docker compose up -d --build
 
-It restarts with the server and keeps its data in the volume `weather`. To update: `git pull`, then the same command.
-
-**Updates without a password:** run `sudo bash server/install.sh` once. After a push to GitHub, this installs the new version and restarts the app, also from another computer:
-
-    ssh your-server sudo vfr-forecast-follower-update
-
-It waits for the checks on GitHub to pass, and goes back to the previous version if the new one does not start. With nothing new, it just restarts the app, which also applies a changed `.env`. Only this one command works without a password. Changes to `compose.yaml` or `server/` only apply after running the install script again, so that a change on GitHub cannot give itself more rights on the server.
+It restarts with the server and keeps its data in the volume `weather`. To install a newer version, see [Update the server](#update-the-server).
 
 **The app has no login.** It treats two kinds of visitor differently:
 
@@ -55,6 +49,23 @@ To bring data you already have, put your `weather.db` in this folder on the serv
     docker compose up -d
 
 To load past data: `docker compose exec app python load_history.py`. Changes to `config.json` need `docker compose up -d --build`.
+
+## Update the server
+
+1. Push the change to `main` on GitHub.
+2. From any computer that can sign in to the server with SSH, run:
+
+       ssh you@your-server sudo vfr-forecast-follower-update
+
+3. Wait for `UPDATED: ... is running.` It takes about a minute, because it waits for the checks on GitHub to pass first.
+
+A push alone does not change the server. If the checks fail, nothing is installed. If the new version does not start, the previous one comes back.
+
+To only restart the app, or to apply a changed `.env`, run the same command with nothing new on GitHub.
+
+**Set it up once**, in the app's folder on the server: `sudo bash server/install.sh`. It lets you run this one command without a password. Run it again after a change to `compose.yaml` or `server/`: those are not updated by themselves, so that a change on GitHub cannot give itself more rights on the server.
+
+**Without that setup**, run this in the app's folder on the server: `git pull && sudo docker compose up -d --build`.
 
 ## Sources
 
