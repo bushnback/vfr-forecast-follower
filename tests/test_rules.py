@@ -223,11 +223,12 @@ class Following(unittest.TestCase):
         weather = report.Weather(self.store, "EFHK", CONFIG)
         def hours(now, last=5):
             out = weather.vfr_hours(self.morning, self.morning + last * H, EASA, "Europe/Helsinki", self.morning + now * H)
-            return [[(t - self.morning) / H for t in p] for p in out["periods"]], out["hours"]
-        self.assertEqual(hours(9), ([[0, 2], [3, 5]], 5))
-        self.assertEqual(hours(1.6), ([[0, 1]], 1))  # only finished hours
-        out = weather.vfr_hours(self.morning + 600, self.morning + 5 * H - 600, EASA, "Europe/Helsinki", self.morning + 9 * H, whole_hours=True)
-        self.assertEqual(out["periods"], [[self.morning + H, self.morning + 2 * H], [self.morning + 3 * H, self.morning + 4 * H]])
+            return [[(a - self.morning) / H, (b - self.morning) / H, good] for a, b, good in out["periods"]], out["hours"]
+        self.assertEqual(hours(9), ([[0, 2, True], [2, 3, False], [3, 5, True]], 5))
+        self.assertEqual(hours(1.6), ([[0, 1, True]], 1))  # only finished hours
+        out = weather.vfr_hours(self.morning + 600, self.morning + 5 * H - 600, EASA, "Europe/Helsinki", self.morning + 9 * H)
+        self.assertEqual(out["periods"], [[self.morning + H, self.morning + 2 * H, True], [self.morning + 2 * H, self.morning + 3 * H, False],
+                                          [self.morning + 3 * H, self.morning + 4 * H, True]])
 
     def test_partial_taf_beats_a_same_day_norway_forecast(self):
         rows = [[self.morning - 9 * H + i * H, 10, 20, 8, 3, 0] for i in range(30)]

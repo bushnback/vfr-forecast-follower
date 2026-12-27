@@ -136,17 +136,15 @@ const because = f => {
   if (why.cloud_base?.[0] < VERY_LOW) delete why.mist;  // already says fog
   const list = Object.entries(why).map(([k, [v, l]]) => `<li>${REASONS[k](v, l)}</li>`);
   return f.call === "unlikely" && list.length ? `<div class="because"><b>Why:</b><ul>${list.join("")}</ul></div>` : ""; };
-// What most of the time was like according to the METARs, then the whole hours that were VFR.
-// For part of a day, a plain "VFR" if it was VFR throughout.
+// What most of the time was like according to the METARs, then one label for each run of VFR or other hours.
+// If it was the same throughout there is one label, without times for part of a day.
 function vfrPills(v, zone, part) {
   if (!v?.hours) return none("Not yet");
-  if (!v.good) return pill(["Not VFR", "bad"]);
-  if (part && v.good === v.hours) return pill(["VFR", "good"]);
-  const times = v.periods.map(([a, b]) => pill([`VFR ${clock(a, zone)}–${clock(b, zone)}`, "good"]));
-  if (v.good === v.hours) return times.join("");
+  const runs = v.periods.map(([a, b, good]) => pill([`${good ? "VFR" : "Not VFR"} ${clock(a, zone)}–${clock(b, zone)}`, good ? "good" : "bad"]));
+  if (v.good === v.hours || !v.good) return part ? pill(v.good ? ["VFR", "good"] : ["Not VFR", "bad"]) : `<span class="spells">${runs.join("")}</span>`;
   const most = 2 * v.good - v.hours;
   const overall = most > 0 ? ["Mostly VFR", "good"] : most < 0 ? ["Mostly not VFR", "bad"] : ["VFR half the time", "mid"];
-  return `<span class="spells">${[pill(overall), ...times].join("")}</span>`;
+  return `<span class="spells">${[pill(overall), ...runs].join("")}</span>`;
 }
 const none = text => `<span class="soft small">${text}</span>`;
 let zoomed = null, listed, question, state, code, current, days = [], open = new Set();

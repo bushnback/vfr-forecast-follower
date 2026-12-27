@@ -164,16 +164,16 @@ class Weather:
         result = rules.verdict(found, limits)
         return result if result["total"] else None
 
-    def vfr_hours(self, start, end, limits, zone, now, whole_hours=False):
-        """When it was VFR, by the clock hour: an hour counts if it was VFR for more than half of it.
+    def vfr_hours(self, start, end, limits, zone, now):
+        """When it was VFR and when not, by the clock hour: an hour counts as VFR if more than half of it was.
 
-        So short dips and short breaks disappear, and hours in a row become one period. Only finished
-        hours count. whole_hours: leave out the part-hours at either end.
+        So short dips and short breaks disappear, and equal hours in a row become one period: [start, end, was it VFR]. Only finished
+        hours count. Part-hours at either end are left out, unless there is no whole hour.
         """
         offset = int(datetime.fromtimestamp(start, ZoneInfo(zone)).utcoffset().total_seconds()) % HOUR
         def next_hour(t):
             return t - (t + offset) % HOUR + HOUR
-        if whole_hours:
+        if next_hour(start - 1) < next_hour(end) - HOUR:
             start, end = next_hour(start - 1), next_hour(end) - HOUR
         found = self.metars[max(0, bisect_left(self.metar_times, start) - 1):bisect_right(self.metar_times, end)]
         reports = [(r["time"], not r["broken"]) for r in rules.verdict(found, limits)["reports"]]
@@ -185,12 +185,12 @@ class Weather:
             known, vfr = sum(x for x, _ in spans), sum(x for x, good in spans if good)
             if known:
                 hours += 1
-                if vfr * 2 > known:
-                    good_hours += 1
-                    if periods and periods[-1][1] == t:
-                        periods[-1][1] = stop
-                    else:
-                        periods.append([t, stop])
+                good = vfr * 2 > known
+                good_hours += good
+                if periods and periods[-1][1:] == [t, good]:
+                    periods[-1][1] = stop
+                else:
+                    periods.append([t, stop, good])
             t = stop
         return {"periods": periods, "hours": hours, "good": good_hours}
 
@@ -239,7 +239,7 @@ def airport_view(store, config, code, limits, now):
             continue  # before the airport was followed
         sun = daylight(airport["lat"], airport["lon"], day)
         days.append({"date": day.isoformat(), "offset": offset, "parts": parts, "stages": stages,
-                     "vfr": sun and offset <= 0 and weather.vfr_hours(*map(int, sun), limits, airport["tz"], now, whole_hours=True) or None,
+                     "vfr": sun and offset <= 0 and weather.vfr_hours(*map(int, sun), limits, airport["tz"], now) or None,
                      "verdict": light and weather.verdict(light[0]["start"], light[-1]["end"], limits, now) or None,
                      "actual": light and weather.observed(light[0]["start"], light[-1]["end"], limits) or None})
     return days
