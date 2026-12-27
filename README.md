@@ -72,7 +72,7 @@ To load past data: `docker compose exec app python load_history.py`. Changes to 
 - `regions`: the countries whose airports can be added in the app, and the rule set each starts with.
 - `rules`: the VFR limits. Copy an entry to make stricter personal ones, including `max_wind_kt` and `max_gust_kt`. The early guess uses wind but not gusts. A followed slot uses the rule set it was made with.
 - `forecast_columns`: the days before that get a column. A forecast in between goes in the next column up, so 5 also covers 4.
-- `day_parts`: the hours of morning, midday and afternoon, in airport time. They are cut to daylight, including civil twilight.
+- `day_parts`: the hours of morning, midday and afternoon, in airport time. They are the same all year, whether or not it is dark.
 - `guess`: the thresholds behind the early guess. Forecasts are saved as they arrived, so a change here re-scores the past as well.
 
 ## Adding airports
@@ -97,6 +97,6 @@ Cloud heights are above the airfield. Terrain and route are not considered. This
 
 ## Code
 
-`vfr/rules.py` all VFR logic · `vfr/sources.py` downloads · `vfr/collect.py` update round · `vfr/airports.py` adding and removing airports · `vfr/report.py` days, followed slots and analysis · `vfr/sun.py` daylight · `vfr/store.py` database · `static/index.html` page · `Dockerfile`, `compose.yaml` container · `server/` updates · `.github/workflows/check.yml` tests and container check on GitHub
+`vfr/rules.py` all VFR logic · `vfr/sources.py` downloads · `vfr/collect.py` update round · `vfr/airports.py` adding and removing airports · `vfr/report.py` days, followed slots and analysis · `vfr/store.py` database · `static/index.html` page · `Dockerfile`, `compose.yaml` container · `server/` updates · `.github/workflows/check.yml` tests and container check on GitHub
 
 Tests: `python3 -m unittest discover tests`

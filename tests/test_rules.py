@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from vfr import airports, collect, report, rules  # noqa: E402
 from vfr.store import Store  # noqa: E402
-from vfr.sun import daylight  # noqa: E402
 
 CONFIG = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
 CONFIG["day_parts"] = {"Morning": ["09:00", "12:00"], "Midday": ["12:00", "15:00"], "Afternoon": ["15:00", "18:00"]}  # whatever the app uses
@@ -206,15 +205,15 @@ class Following(unittest.TestCase):
     def test_parts_only_where_the_forecast_has_them(self):
         self.save(1)  # hourly
         first = self.morning - 5 * 86400
-        rows = [[first + i * 6 * H + 2 * H, 10, 20, 8, 3, 0.0] for i in range(24)]  # one value in the morning
+        rows = [[first + i * 6 * H + 2 * H, 10, 20, 8, 3, 0.0] for i in range(24)]  # one value in the morning, one in the afternoon
         self.store.add_forecast("EFHK", "Norway", "far", first, rows)
         day = self.day(self.morning - H)
-        light = [p for p in day["parts"] if not p["dark"]]
-        self.assertEqual(len(day["stages"][1]["parts"]), len(light))
+        parts = day["parts"]
+        self.assertEqual(len(day["stages"][1]["parts"]), len(parts))
         far = day["stages"][5]
         self.assertEqual(([p["start"] for p in far["parts"]], len(far["forecasts"]), far["call"]),
-                         ([light[0]["start"]], 1, "likely"))  # only the part that was sent
-        self.assertTrue(light[1]["history"][0]["whole_day"])  # a part without a value can still be booked
+                         ([parts[0]["start"], parts[2]["start"]], 1, "likely"))  # only the parts that were sent
+        self.assertTrue(parts[1]["history"][0]["whole_day"])  # a part without a value can still be booked
 
     def test_vfr_hours_ignore_short_dips(self):
         def at(minutes, vis):
@@ -341,14 +340,13 @@ class Following(unittest.TestCase):
         self.assertEqual(sources.asked, [(1, 96)] * 6)
 
 
-class Daylight(unittest.TestCase):
-    def test_winter_afternoon_is_cut_at_dusk_and_polar_night_is_dark(self):
-        parts = report.day_parts(CONFIG["airports"]["EFHK"], date(2026, 12, 27), CONFIG)
-        self.assertLess(parts[2]["end"] - parts[2]["start"], 1.5 * H)
-        self.assertFalse(parts[2]["dark"])
-        self.assertIsNone(daylight(78.2, 15.5, date(2026, 12, 27)))
-        light = daylight(78.2, 15.5, date(2027, 6, 21))
-        self.assertGreater(light[1] - light[0], 23 * H)
+class Day(unittest.TestCase):
+    def test_the_day_is_the_same_in_the_dark(self):
+        for airport, zone in (("EFHK", "Europe/Helsinki"), ("YSSY", "Australia/Sydney")):
+            for day in (date(2026, 12, 27), date(2027, 6, 21)):
+                parts = report.day_parts(CONFIG["airports"][airport], day, CONFIG)
+                self.assertEqual((parts[0]["start"], parts[-1]["end"]),
+                                 (report.local_time(day, "09:00", zone), report.local_time(day, "18:00", zone)))
 
 
 class AirportTest(unittest.TestCase):

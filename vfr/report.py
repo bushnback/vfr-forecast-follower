@@ -4,7 +4,6 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import rules
-from .sun import daylight
 
 HOUR = 3600
 DAY = 24 * HOUR
@@ -38,15 +37,9 @@ def trend(calls):
 
 
 def day_parts(airport, day, config):
-    """Morning, midday and afternoon, cut to usable daylight. Parts with under an hour of light are dark."""
-    light = daylight(airport["lat"], airport["lon"], day)
-    out = []
-    for name, (first, last) in config["day_parts"].items():
-        start, end = (local_time(day.isoformat(), t, airport["tz"]) for t in (first, last))
-        if light:
-            start, end = max(start, light[0]), min(end, light[1])
-        out.append({"name": name, "start": start, "end": end, "dark": not light or end - start < HOUR})
-    return out
+    """Morning, midday and afternoon at the airport. The same all year: VFR can be flown in the dark too."""
+    return [{"name": name, "start": local_time(day.isoformat(), first, airport["tz"]), "end": local_time(day.isoformat(), last, airport["tz"])}
+            for name, (first, last) in config["day_parts"].items()]
 
 
 class Weather:
@@ -206,9 +199,9 @@ class Weather:
 
 
 def flying_day(airport, start, config):
-    """The usable parts of the day that a booking is on."""
+    """The parts of the day that a booking is on."""
     day = datetime.fromtimestamp(start, ZoneInfo(airport["tz"])).date()
-    return [(p["start"], p["end"]) for p in day_parts(airport, day, config) if not p["dark"]] or [(start, start + HOUR)]
+    return [(p["start"], p["end"]) for p in day_parts(airport, day, config)]
 
 
 def judged(weather, start, end, limits, now, day):
@@ -227,21 +220,19 @@ def airport_view(store, config, code, limits, now):
     for offset in range(-config["days_back"], config["days_ahead"] + 1):
         day = today + timedelta(days=offset)
         parts = day_parts(airport, day, config)
-        periods = [(p["start"], p["end"]) for p in parts if not p["dark"]]
+        periods = [(p["start"], p["end"]) for p in parts]
+        start, end = periods[0][0], periods[-1][1]
         for part in parts:
-            if not part["dark"]:
-                part.update(judged(weather, part["start"], part["end"], limits, now, periods))
-                part["actual"] = weather.observed(part["start"], part["end"], limits, part["start"] == periods[0][0])
-                part["vfr"] = weather.vfr_hours(part["start"], part["end"], limits, airport["tz"], now)
-        light = [p for p in parts if not p["dark"]]
+            part.update(judged(weather, part["start"], part["end"], limits, now, periods))
+            part["actual"] = weather.observed(part["start"], part["end"], limits, part["start"] == periods[0][0])
+            part["vfr"] = weather.vfr_hours(part["start"], part["end"], limits, airport["tz"], now)
         stages = weather.stages(periods, airport["tz"], limits, config["forecast_columns"])
         if offset < 0 and not stages:
             continue  # before the airport was followed
-        sun = daylight(airport["lat"], airport["lon"], day)
         days.append({"date": day.isoformat(), "offset": offset, "parts": parts, "stages": stages,
-                     "vfr": sun and offset <= 0 and weather.vfr_hours(*map(int, sun), limits, airport["tz"], now) or None,
-                     "verdict": light and weather.verdict(light[0]["start"], light[-1]["end"], limits, now) or None,
-                     "actual": light and weather.observed(light[0]["start"], light[-1]["end"], limits) or None})
+                     "vfr": weather.vfr_hours(start, end, limits, airport["tz"], now) if offset <= 0 else None,
+                     "verdict": weather.verdict(start, end, limits, now),
+                     "actual": weather.observed(start, end, limits)})
     return days
 
 
@@ -286,9 +277,9 @@ def analysis(store, config, now, airport="", rules_name="", bookings=None):
             first = max(starts.values())  # from here on there are both forecasts and results
             day, last = (datetime.fromtimestamp(t, ZoneInfo(place["tz"])).date() for t in (first, now))
             while day <= last:
-                light = [(p["start"], p["end"]) for p in day_parts(place, day, config) if not p["dark"]]
-                if light and light[0][0] >= first:
-                    cases.append((code, light, config["rules"][rules_name or place["rules"]]))
+                periods = [(p["start"], p["end"]) for p in day_parts(place, day, config)]
+                if periods[0][0] >= first:
+                    cases.append((code, periods, config["rules"][rules_name or place["rules"]]))
                 day += timedelta(days=1)
     counts, table, cache = dict.fromkeys(("vfr", "partly", "not_vfr", "no_data"), 0), {}, {}
     right, mostly = {}, 0

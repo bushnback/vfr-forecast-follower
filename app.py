@@ -45,7 +45,7 @@ def new_slot(data):
         raise ValueError("Choose a date.") from None
     if abs((day - date.today()).days) > CONFIG["days_ahead"] + 2:
         raise ValueError("That day is too far away.")
-    part = next((p for p in report.day_parts(airport, day, CONFIG) if p["name"] == data.get("part") and not p["dark"]), None)
+    part = next((p for p in report.day_parts(airport, day, CONFIG) if p["name"] == data.get("part")), None)
     if not part:
         raise ValueError("That part of the day can't be followed.")
     if part["start"] <= time.time():

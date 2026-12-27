@@ -89,7 +89,7 @@ th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 
     <h2 id="title"></h2>
     <div id="now"></div>
     <div id="days"></div>
-    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span> in daylight, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times cover all daylight, in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. For the newest, press Update now at the top.</p>
+    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span>, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times are in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. For the newest, press Update now at the top.</p>
     <div id="past"></div>
   </section>
   <section id="analysis" hidden>
@@ -231,12 +231,11 @@ function why(p, zone) {
     <div class="soft small">${p.trend[0].toUpperCase() + p.trend.slice(1)}</div>`;
 }
 
-const partName = (p, zone, noHours) => `<div><b>${esc(p.name)}</b>${p.dark || noHours ? "" : ` <span class="soft small">${clock(p.start, zone)}–${clock(p.end, zone)}</span>`}</div>`;
+const partName = (p, zone, noHours) => `<div><b>${esc(p.name)}</b>${noHours ? "" : ` <span class="soft small">${clock(p.start, zone)}–${clock(p.end, zone)}</span>`}</div>`;
 
 // One part of a coming day, with the latest forecast and a button to follow it.
 function partCard(p, zone, date) {
-  const booked = state.bookings.some(b => b.airport === code && b.start === p.start && b.end === p.end) ? `<div class="small"><b>Following</b></div>` : "";
-  if (p.dark) return `<div class="part">${partName(p, zone)}${none("Less than an hour of daylight.")}</div>`;
+  const booked = state.bookings.some(b => b.airport === code && b.start < p.end && b.end > p.start) ? `<div class="small"><b>Following</b></div>` : "";
   if (p.start <= state.now) return `<div class="part">${partName(p, zone)}${none("Already started. See the actual weather.")}${booked}</div>`;
   return `<div class="part">${partName(p, zone)}<div>${p.latest && !p.latest.whole_day ? callPill(p.latest) + because(p.latest) : none(`No ${esc(p.name.toLowerCase())} forecast yet.`)}</div>${why({ ...p, verdict: null }, zone)}${
     booked || `<button data-book="${esc(p.name)}" data-date="${date}">Follow ${esc(p.name.toLowerCase())}</button>`}</div>`;
@@ -266,7 +265,7 @@ const soFar = () => `<div class="soft small">so far${current?.total ? `, up to $
 
 function resultCell(d) {
   const r = d.verdict || d.actual, times = () => vfrPills(d.vfr, state.airports[code].tz) + (d.vfr?.hours && (d.offset === 0 || !d.verdict) ? soFar() : "");
-  const started = d.offset < 0 || d.parts.some(p => !p.dark && p.start <= state.now);
+  const started = d.offset < 0 || d.parts.some(p => p.start <= state.now);
   if (!r) return d.offset === 0 && d.vfr?.hours ? times() : none(d.offset > 0 ? "Not yet" : started ? "Waiting for METARs" : "Day not started");
   if (!r.total) return pill(VERDICTS.no_data);
   return `<span class="figures">${r.total > 1 ? worst(r) : measured(r)}</span>${times()}`;
@@ -276,10 +275,10 @@ function grid(list) {
   const zone = state.airports[code].tz, stages = state.columns;
   const head = stages.map(k => `<th scope="col">${daysName(k)}<br><span class="soft">${k === stages.at(-1) ? "TAF" : "Forecast"}</span></th>`).join("");
   return `<div class="grid" tabindex="0"><table><thead><tr><th class="date">Date</th>${head}<th class="result">Actual weather<br><span class="soft">METAR</span></th></tr></thead><tbody>${list.map(d => {
-    const key = `${code} ${d.date}`, light = d.parts.filter(p => !p.dark);
+    const key = `${code} ${d.date}`;
     const sub = d.offset === 0 ? "Today" : d.offset === 1 ? "Tomorrow" : d.offset > 0 ? `In ${d.offset} days` : d.offset === -1 ? "Yesterday" : `${-d.offset} days ago`;
-    const booked = state.bookings.some(b => b.airport === code && light.some(p => p.start < b.end && p.end > b.start));
-    const bookable = light.some(p => p.start > state.now), shown = bookable && open.has(key);
+    const booked = state.bookings.some(b => b.airport === code && d.parts.some(p => p.start < b.end && p.end > b.start));
+    const bookable = d.parts.some(p => p.start > state.now), shown = bookable && open.has(key);
     return `<tr><th class="date" scope="row"><b>${dateText(d.date, { weekday: "short", day: "numeric", month: "short" })}</b><br><span class="soft small">${sub}${booked ? "<br><b>Following</b>" : ""}</span>${bookable ? `<br><button data-open="${key}" aria-expanded="${shown}">${shown ? "Close" : "Follow slot"}</button>` : ""}</th>
       ${stages.map(k => `<td${d.stages[k]?.parts.length ? ` class="more" tabindex="0" aria-haspopup="dialog" data-zoom="${d.date},${k}"` : ""}>${stageCell(d, k, zone)}</td>`).join("")}<td class="result${d.actual?.total ? ` more" tabindex="0" aria-haspopup="dialog" data-zoom="${d.date},actual` : ""}">${resultCell(d)}</td></tr>` +
       (shown ? `<tr class="detail"><td colspan="${stages.length + 2}"><div class="inside"><div class="parts">${d.parts.map(p => partCard(p, zone, d.date)).join("")}</div></div></td></tr>` : "");
@@ -307,7 +306,7 @@ function showZoom(cell, pin) {
   const box = $("zoom");
   box.style.width = `min(${Math.max(320, shown.length * 240)}px, calc(100vw - 24px))`;
   box.innerHTML = `<div class="top"><div><b>${dateText(date, { weekday: "short", day: "numeric", month: "short" })}, ${heading}</b><br><span class="soft small">${from}</span></div><button class="close">Close</button></div>
-    <div class="parts">${shown.map(p => `<div class="part">${name(p)}${p.dark ? none("Less than an hour of daylight.") : actual ? actualPart(p) : forecastPart(p)}</div>`).join("")}</div>`;
+    <div class="parts">${shown.map(p => `<div class="part">${name(p)}${actual ? actualPart(p) : forecastPart(p)}</div>`).join("")}</div>`;
   box.classList.toggle("pinned", !!pin); cell.classList.toggle("pinned", !!pin); box.hidden = false;
   const at = cell.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, gap = 6;
   box.style.left = `${Math.max(12, Math.min(at.left, innerWidth - w - 12))}px`;
