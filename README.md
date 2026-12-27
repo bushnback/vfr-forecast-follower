@@ -29,13 +29,11 @@ With Docker and its Compose plugin, in this folder:
 
 It restarts with the server and keeps its data in the volume `weather`. To update: `git pull`, then the same command.
 
-**Automatic updates:** run `sudo bash server/install.sh` once. The server then looks at GitHub every 2 minutes and installs a new version of `main` when its checks have passed. If the new version does not start, the previous one comes back. No `sudo` is needed after that:
+**Updates without a password:** run `sudo bash server/install.sh` once. After a push to GitHub, this installs the new version and restarts the app, also from another computer:
 
-- To see what it did last: `cat /var/lib/vfr-forecast-follower/status`
-- To restart the app, or apply a changed `.env`: `touch .env`, then wait 2 minutes.
-- To stop automatic updates: `sudo systemctl disable --now vfr-forecast-follower-update.timer`
+    ssh your-server sudo vfr-forecast-follower-update
 
-Changes to `compose.yaml` or `server/` only apply after running the install script again, so that a change on GitHub cannot give itself more rights on the server.
+It waits for the checks on GitHub to pass, and goes back to the previous version if the new one does not start. With nothing new, it just restarts the app, which also applies a changed `.env`. Only this one command works without a password. Changes to `compose.yaml` or `server/` only apply after running the install script again, so that a change on GitHub cannot give itself more rights on the server.
 
 **The app has no login.** It treats two kinds of visitor differently:
 
@@ -97,6 +95,6 @@ Cloud heights are above the airfield. Terrain and route are not considered. This
 
 ## Code
 
-`vfr/rules.py` all VFR logic · `vfr/sources.py` downloads · `vfr/collect.py` update round · `vfr/airports.py` adding and removing airports · `vfr/report.py` days, followed slots and analysis · `vfr/sun.py` daylight · `vfr/store.py` database · `static/index.html` page · `Dockerfile`, `compose.yaml` container · `server/` automatic updates · `.github/workflows/check.yml` tests and container check on GitHub
+`vfr/rules.py` all VFR logic · `vfr/sources.py` downloads · `vfr/collect.py` update round · `vfr/airports.py` adding and removing airports · `vfr/report.py` days, followed slots and analysis · `vfr/sun.py` daylight · `vfr/store.py` database · `static/index.html` page · `Dockerfile`, `compose.yaml` container · `server/` updates · `.github/workflows/check.yml` tests and container check on GitHub
 
 Tests: `python3 -m unittest discover tests`
