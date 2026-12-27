@@ -3,3 +3,4 @@ weather.db*
 .env
 
 __pycache__/
+CLAUDE.local.md
