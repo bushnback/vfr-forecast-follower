@@ -48,7 +48,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; g
 .because { font-size: 12px; line-height: 1.35; margin-top: 4px; } td .because, td .wrap { width: 0; min-width: 100%; white-space: normal; } .because ul { margin: 0; padding-left: 14px; }
 h3 { font-size: 14px; margin: 18px 0 4px; } .goodt { color: var(--good); } .badt { color: var(--bad); } .midt { color: var(--mid); }
 .grid .result .figures { white-space: normal; }
-.spells { display: flex; flex-wrap: wrap; gap: 3px; }
+.time { white-space: nowrap; }
 td.more { cursor: pointer; } td.more:hover, td.more.pinned { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 td.more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #zoom { position: fixed; z-index: 10; width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; overscroll-behavior: contain; box-sizing: border-box; background: var(--card); border: 1px solid var(--accent); border-radius: 10px; padding: 14px; box-shadow: 0 8px 30px rgb(0 0 0 / .35); }
@@ -136,12 +136,16 @@ const because = f => {
   if (why.cloud_base?.[0] < VERY_LOW) delete why.mist;  // already says fog
   const list = Object.entries(why).map(([k, [v, l]]) => `<li>${REASONS[k](v, l)}</li>`);
   return f.call === "unlikely" && list.length ? `<div class="because"><b>Why:</b><ul>${list.join("")}</ul></div>` : ""; };
-// When it was VFR according to the METARs, in whole hours. For part of a day, a plain "VFR" if it was VFR throughout.
+// What most of the time was like according to the METARs, then the whole hours that were VFR.
+// For part of a day, a plain "VFR" if it was VFR throughout.
 function vfrPills(v, zone, part) {
   if (!v?.hours) return none("Not yet");
-  if (!v.periods.length) return pill(["Not VFR", "bad"]);
-  if (part && v.good === v.hours) return pill(["VFR", "good"]);
-  return `<span class="spells">${v.periods.map(([a, b]) => pill([`VFR ${clock(a, zone)}–${clock(b, zone)}`, "good"])).join("")}</span>`;
+  if (!v.good) return pill(["Not VFR", "bad"]);
+  const times = v.periods.map(([a, b]) => `${clock(a, zone)}–${clock(b, zone)}`);
+  if (v.good === v.hours) return pill([part ? "VFR" : `VFR ${times[0]}`, "good"]);
+  const most = 2 * v.good - v.hours;
+  return pill(most > 0 ? ["Mostly VFR", "good"] : most < 0 ? ["Mostly not VFR", "bad"] : ["VFR half the time", "mid"]) +
+    `<div class="small">${most > 0 ? "VFR" : "VFR only"} ${times.map(t => `<span class="time">${t}</span>`).join(", ")}</div>`;
 }
 const none = text => `<span class="soft small">${text}</span>`;
 let zoomed = null, listed, question, state, code, current, days = [], open = new Set();
