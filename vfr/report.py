@@ -62,6 +62,8 @@ class Weather:
         self.taken = [f["taken"] for f in self.forecasts]
         self.metars = store.metars(code, since)
         self.metar_times = [m["obsTime"] for m in self.metars]
+        fetched = store.get_meta("metars_until")  # METARs are only fetched now and then: later ones are not in yet
+        self.metars_until = max([fetched, *self.metar_times[-1:]]) if fetched else float("inf")
 
     def _judge(self, forecast, start, end, limits, opening=True):
         lead = (start - forecast["taken"]) / HOUR
@@ -176,6 +178,7 @@ class Weather:
         found = self.metars[max(0, bisect_left(self.metar_times, start) - 1):bisect_right(self.metar_times, end)]
         reports = [(r["time"], not r["broken"]) for r in rules.verdict(found, limits)["reports"]]
         ends = [min(t + REPORT_HOLDS, after) for (t, _), after in zip(reports, [r[0] for r in reports[1:]] + [end])]
+        now = min(now, self.metars_until)
         periods, hours, good_hours, t = [], 0, 0, start
         while t < end and (stop := min(next_hour(t), end)) <= now:
             spans = [(max(0, min(stop, e) - max(t, s)), good) for (s, good), e in zip(reports, ends)]
@@ -192,8 +195,8 @@ class Weather:
         return {"periods": periods, "hours": hours, "good": good_hours}
 
     def verdict(self, start, end, limits, now):
-        """What the METARs say, or None while the period is unfinished or reports are missing."""
-        if now < end + SETTLE_AFTER:
+        """What the METARs say, or None while the period is unfinished or reports are missing or not fetched yet."""
+        if min(now, self.metars_until) < end + SETTLE_AFTER and now - end < KEEP_WAITING:
             return None
         found = self.metars[bisect_left(self.metar_times, start):bisect_right(self.metar_times, end)]
         result = rules.verdict(found, limits)
@@ -244,7 +247,7 @@ def airport_view(store, config, code, limits, now):
 
 def current_weather(store, code, limits, now):
     """The latest METAR, judged against the limits."""
-    found = store.metars(code, now - 6 * HOUR)
+    found = store.metars(code, now - DAY)
     return rules.verdict(found[-1:], limits) if found else None
 
 

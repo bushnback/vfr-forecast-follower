@@ -14,7 +14,7 @@ Python 3.10 or later on Linux, Mac or Windows. There is nothing to install on Li
 
 On Windows use `python app.py`, after running `pip install -r requirements.txt` once. Then open http://localhost:8765. Add `--no-browser` to stop it opening a browser.
 
-The app collects forecasts every 6 hours and METARs every 30 minutes **while it is running**, and at start-up if it missed a round. Forecasts missed while it is off cannot be recovered. METARs can, for about 29 days.
+The app collects forecasts every 6 hours and METARs every 12 hours **while it is running**, and at start-up if it missed a round. *Update now* fetches both at once, at most every 20 minutes. Forecasts missed while it is off cannot be recovered. METARs can, for about 29 days.
 
 To collect without leaving it open, schedule `python3 app.py collect`, for example with cron:
 
@@ -39,8 +39,8 @@ It waits for the checks on GitHub to pass, and goes back to the previous version
 
 **The app has no login.** It treats two kinds of visitor differently:
 
-- **You**, when you open it at `localhost:8765`: you can also remove added airports and use *Update now*.
-- **Everyone else**, at an address in `VFR_ADDRESS`: they can look, follow slots and add airports after the pilot question. The slots someone follows are saved in their own browser, so nobody sees another person's. Attempts to add airports are limited per visitor, and `max_added_airports` in `config.json` limits the total.
+- **You**, when you open it at `localhost:8765`: you can also remove added airports.
+- **Everyone else**, at an address in `VFR_ADDRESS`: they can look, use *Update now*, follow slots and add airports after the pilot question. The slots someone follows are saved in their own browser, so nobody sees another person's. Attempts to add airports are limited per visitor, and `max_added_airports` in `config.json` limits the total.
 
 By default only the server itself can reach it. Ways to open it:
 

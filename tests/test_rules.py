@@ -271,6 +271,24 @@ class Following(unittest.TestCase):
         self.assertEqual(out["counts"]["partly"], 1)
         self.assertAlmostEqual(first["calls"]["likely"]["share"], 10 / 14)
 
+    def test_a_half_fetched_day_is_not_finished(self):
+        self.save(1)
+        self.store.add_metars([{**metar(), "icaoId": "EFHK", "obsTime": self.morning + i * 900} for i in range(14)])
+        self.store.set_meta("metars_until", self.morning + int(3.5 * H))
+        evening = self.day(self.morning + 10 * H)
+        self.assertIsNone(evening["verdict"])
+        self.assertLessEqual(evening["vfr"]["periods"][-1][1], self.morning + 4 * H)
+        self.assertEqual(report.analysis(self.store, CONFIG, self.morning + 10 * H, "EFHK")["judged"], 0)
+        self.store.set_meta("metars_until", self.morning + 10 * H)
+        self.assertIsNotNone(self.day(self.morning + 10 * H)["verdict"])
+
+    def test_scheduled_forecasts_leave_the_metars_alone(self):
+        sources = FakeSources({}, self.reports())
+        collect.collect(self.store, sources, CONFIG, metars=False)
+        self.assertEqual(sources.asked, [])
+        collect.collect(self.store, sources, CONFIG)
+        self.assertEqual(len(sources.asked), 1)
+
     def test_changing_the_rules_judges_the_same_reports_again(self):
         self.save(1)
         self.store.add_metars(self.reports(clouds=[("BKN", 1200)]))

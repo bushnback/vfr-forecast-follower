@@ -2,7 +2,7 @@
   "contact": "",
   "port": 8765,
   "collect_every_hours": 6,
-  "metar_every_minutes": 30,
+  "metar_every_hours": 12,
   "days_ahead": 9,
   "forecast_columns": [10, 7, 5, 3, 2, 1],
   "days_back": 28,

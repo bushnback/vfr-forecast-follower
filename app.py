@@ -31,6 +31,7 @@ LOCAL = {f"localhost:{CONFIG['port']}", f"127.0.0.1:{CONFIG['port']}"}
 HOSTS = LOCAL | {h.strip().lower() for h in os.environ.get("VFR_ADDRESS", "").split(",") if h.strip()}
 MAX_SLOTS = 30
 MAX_BODY = 20_000
+UPDATE_WAIT = 20 * 60  # "Update now" is for everyone, but not more often than this. The sources have little new before then.
 
 
 def new_slot(data):
@@ -80,16 +81,36 @@ def remember(key, seconds, work):
         return saved[key][1]
 
 
+updating, last_update = threading.Lock(), 0
+
+
+def update_now():
+    """Fetch everything because someone asked."""
+    global last_update
+    if not updating.acquire(blocking=False):
+        raise ValueError("An update is already running. Try again in a moment.")
+    try:
+        wait = last_update + UPDATE_WAIT - time.time()
+        if wait > 0:
+            raise ValueError(f"The weather was updated a moment ago. You can update again in {int(wait // 60) + 1} min.")
+        last_update = time.time()
+        errors = collect(STORE, SOURCES, CONFIG)
+        saved.clear()
+        return errors
+    finally:
+        updating.release()
+
+
 def scheduler():
-    """Collect at start-up if a round was missed, then every few hours, with METARs in between."""
+    """Collect the forecasts and the METARs, each every few hours, and at start-up if a round was missed."""
     while True:
         last = (STORE.get_meta("last_collect") or {}).get("time", 0)
         if time.time() - last >= CONFIG["collect_every_hours"] * 3600:
             try:
-                collect(STORE, SOURCES, CONFIG)
+                collect(STORE, SOURCES, CONFIG, metars=False)
             except Exception as error:
                 STORE.set_meta("last_collect", {"time": int(time.time()), "errors": [str(error)]})
-        elif time.time() - (STORE.get_meta("metars_until") or 0) >= CONFIG["metar_every_minutes"] * 60:
+        if time.time() - (STORE.get_meta("metars_until") or 0) >= CONFIG["metar_every_hours"] * 3600:
             try:
                 refresh_metars(STORE, SOURCES, CONFIG)
             except Exception as error:
@@ -121,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def owner(self):
-        """Opened on the computer or server it runs on, not through a proxy: may update now and remove airports."""
+        """Opened on the computer or server it runs on, not through a proxy: may remove airports."""
         return (self.headers.get("Host") or "").lower() in LOCAL and not any(
             self.headers.get(h) for h in ("Cf-Connecting-Ip", "X-Forwarded-For", "Forwarded"))
 
@@ -141,8 +162,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/":
             self.reply((HERE / "static" / "index.html").read_bytes(), kind="text/html")
         elif url.path == "/api/state":
-            self.reply({"airports": {k: {**a, "added": k not in PERMANENT} for k, a in CONFIG["airports"].items()}, "rules": CONFIG["rules"], "every": CONFIG["collect_every_hours"],
-                        "last_collect": STORE.get_meta("last_collect"), "now": int(time.time()), "columns": CONFIG["forecast_columns"], "days_ahead": CONFIG["days_ahead"], "day_parts": CONFIG["day_parts"],
+            self.reply({"airports": {k: {**a, "added": k not in PERMANENT} for k, a in CONFIG["airports"].items()}, "rules": CONFIG["rules"], "every": CONFIG["collect_every_hours"], "metar_every": CONFIG["metar_every_hours"],
+                        "last_collect": STORE.get_meta("last_collect"), "metars_until": STORE.get_meta("metars_until"), "now": int(time.time()), "columns": CONFIG["forecast_columns"], "days_ahead": CONFIG["days_ahead"], "day_parts": CONFIG["day_parts"],
                         "owner": self.owner(), "max_slots": MAX_SLOTS})
         elif url.path == "/api/days" and query.get("airport") in CONFIG["airports"] and query.get("rules") in CONFIG["rules"]:
             code, limits, now = query["airport"], CONFIG["rules"][query["rules"]], time.time()
@@ -171,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(data, dict):
                 raise ValueError("That request makes no sense.")
-            if self.path in ("/api/airports/delete", "/api/collect") and not self.owner():
+            if self.path == "/api/airports/delete" and not self.owner():
                 self.reply({"error": "Only the owner can do that."}, 403)
             elif self.path == "/api/slots/new":
                 self.reply(new_slot(data))
@@ -188,9 +209,7 @@ class Handler(BaseHTTPRequestHandler):
                 airports.remove(STORE, CONFIG, str(data["code"]))
                 self.reply({})
             elif self.path == "/api/collect":
-                errors = collect(STORE, SOURCES, CONFIG)
-                saved.clear()
-                self.reply({"errors": errors})
+                self.reply({"errors": update_now()})
             else:
                 self.reply({"error": "Not found"}, 404)
         except (ValueError, KeyError, TypeError) as error:

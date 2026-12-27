@@ -48,7 +48,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; g
 .because { font-size: 12px; line-height: 1.35; margin-top: 4px; } td .because, td .wrap { width: 0; min-width: 100%; white-space: normal; } .because ul { margin: 0; padding-left: 14px; }
 h3 { font-size: 14px; margin: 18px 0 4px; } .goodt { color: var(--good); } .badt { color: var(--bad); } .midt { color: var(--mid); }
 .grid .result .figures { white-space: normal; }
-.time { white-space: nowrap; }
+.spells { display: flex; flex-wrap: wrap; gap: 3px; }
 td.more { cursor: pointer; } td.more:hover, td.more.pinned { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 td.more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #zoom { position: fixed; z-index: 10; width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; overscroll-behavior: contain; box-sizing: border-box; background: var(--card); border: 1px solid var(--accent); border-radius: 10px; padding: 14px; box-shadow: 0 8px 30px rgb(0 0 0 / .35); }
@@ -77,7 +77,7 @@ th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 
 <header>
   <h1>VFR Forecast Follower</h1>
   <nav role="tablist"><button role="tab" data-tab="follow" aria-selected="true">Follow</button><button role="tab" data-tab="analysis" aria-selected="false">Analysis</button></nav>
-  <span class="soft small" id="updated"></span><button id="refresh" hidden>Update now</button>
+  <span class="soft small" id="updated"></span><button id="refresh">Update now</button>
 </header>
 <main>
   <p class="intro">Ever had to book a plane in advance and had to take a guess at the weather? This tool allows you to follow weather at an airport over different time horizons and see how your predictions go.</p>
@@ -88,7 +88,7 @@ th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 
     <h2 id="title"></h2>
     <div id="now"></div>
     <div id="days"></div>
-    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span> in daylight, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times cover all daylight, in whole hours: an hour counts if it was VFR for more than half of it. METARs are updated every 30 minutes while the app runs.</p>
+    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span> in daylight, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times cover all daylight, in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. For the newest, press Update now at the top.</p>
     <div id="past"></div>
   </section>
   <section id="analysis" hidden>
@@ -141,11 +141,12 @@ const because = f => {
 function vfrPills(v, zone, part) {
   if (!v?.hours) return none("Not yet");
   if (!v.good) return pill(["Not VFR", "bad"]);
-  const times = v.periods.map(([a, b]) => `${clock(a, zone)}–${clock(b, zone)}`);
-  if (v.good === v.hours) return pill([part ? "VFR" : `VFR ${times[0]}`, "good"]);
+  if (part && v.good === v.hours) return pill(["VFR", "good"]);
+  const times = v.periods.map(([a, b]) => pill([`VFR ${clock(a, zone)}–${clock(b, zone)}`, "good"]));
+  if (v.good === v.hours) return times.join("");
   const most = 2 * v.good - v.hours;
-  return pill(most > 0 ? ["Mostly VFR", "good"] : most < 0 ? ["Mostly not VFR", "bad"] : ["VFR half the time", "mid"]) +
-    `<div class="small">${most > 0 ? "VFR" : "VFR only"} ${times.map(t => `<span class="time">${t}</span>`).join(", ")}</div>`;
+  const overall = most > 0 ? ["Mostly VFR", "good"] : most < 0 ? ["Mostly not VFR", "bad"] : ["VFR half the time", "mid"];
+  return `<span class="spells">${[pill(overall), ...times].join("")}</span>`;
 }
 const none = text => `<span class="soft small">${text}</span>`;
 let zoomed = null, listed, question, state, code, current, days = [], open = new Set();
@@ -208,7 +209,7 @@ function forecastFigures(list) {
 function nowBox(c, zone) {
   if (!c?.total) return `<div class="now soft">No recent METAR.</div>`;
   const r = c.reports[0], age = Math.max(0, Math.round((state.now - r.time) / 60));
-  return `<div class="now"><b>Actual weather now</b> ${pill(r.broken.length ? ["Below VFR limits", "bad"] : ["VFR", "good"])}
+  return `<div class="now"><b>${age <= 60 ? "Actual weather now" : "Latest actual weather"}</b> ${pill(r.broken.length ? ["Below VFR limits", "bad"] : ["VFR", "good"])}
     <span class="line">${measured(c)}</span> <span class="soft small">· METAR ${clock(r.time, zone)}, ${age < 120 ? `${age} min` : `${Math.round(age / 60)} h`} ago</span><br><code>${esc(r.raw)}</code></div>`;
 }
 
@@ -216,7 +217,7 @@ function nowBox(c, zone) {
 const partCall = f => (f.whole_day ? `<div class="small">Whole day:</div>` : "") + callPill(f) + because(f);
 function why(p, zone) {
   if (p.verdict) {
-    return metarDetails(p.verdict, zone) + (p.latest ? `<div class="small">Last forecast: ${CALLS[p.latest.call][0].replace("L", "l").replace("U", "u")}.</div>` : "");
+    return (p.latest ? `<div class="small">Last forecast: ${CALLS[p.latest.call][0].replace("L", "l").replace("U", "u")}.</div>` : "");
   }
   const f = p.latest;
   if (!f) return "";
@@ -227,12 +228,6 @@ function why(p, zone) {
   if (f.whole_day) return "";
   return `<dl>${signal("low_cloud", f.low_cloud)}${row("Visibility", "Not forecast", ` class="soft"`)}${signal("wind", f.wind)}${row("Temperature", span(f.temp, " °C"))}${row("Dew point", span(f.dew, " °C"))}${signal("mist")}${signal("rain")}${signal("cloud_base", f.base)}</dl>
     <div class="soft small">${p.trend[0].toUpperCase() + p.trend.slice(1)}</div>`;
-}
-
-function metarDetails(r, zone) {
-  const bad = r.reports.filter(x => x.broken.length);
-  return `<div class="small">${r.good} of ${r.total} METARs met the limits.${bad.length ? " Those that did not:" : ""}</div>` +
-    (bad.length ? `<ul>${bad.map(x => `<li>${clock(x.time, zone)}: ${esc(x.broken.join(", "))}<br><code>${esc(x.raw)}</code></li>`).join("")}</ul>` : "");
 }
 
 const partName = (p, zone, noHours) => `<div><b>${esc(p.name)}</b>${p.dark || noHours ? "" : ` <span class="soft small">${clock(p.start, zone)}–${clock(p.end, zone)}</span>`}</div>`;
@@ -265,9 +260,13 @@ function stageCell(d, stage, zone) {
   return none(`Due ${due.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`);
 }
 
+// METARs only come in a few times a day, so an unfinished result says how far it goes.
+const soFar = () => `<div class="soft small">so far${current?.total ? `, up to ${clock(current.reports[0].time, state.airports[code].tz)}` : ""}</div>`;
+
 function resultCell(d) {
-  const r = d.verdict || d.actual, times = () => vfrPills(d.vfr, state.airports[code].tz) + (d.offset === 0 && d.vfr?.hours ? `<div class="soft small">so far</div>` : "");
-  if (!r) return d.offset === 0 && d.vfr?.hours ? times() : none(d.offset > 0 ? "Not yet" : d.offset === 0 ? "Day not started" : "Waiting for METARs");
+  const r = d.verdict || d.actual, times = () => vfrPills(d.vfr, state.airports[code].tz) + (d.vfr?.hours && (d.offset === 0 || !d.verdict) ? soFar() : "");
+  const started = d.offset < 0 || d.parts.some(p => !p.dark && p.start <= state.now);
+  if (!r) return d.offset === 0 && d.vfr?.hours ? times() : none(d.offset > 0 ? "Not yet" : started ? "Waiting for METARs" : "Day not started");
   if (!r.total) return pill(VERDICTS.no_data);
   return `<span class="figures">${r.total > 1 ? worst(r) : measured(r)}</span>${times()}`;
 }
@@ -296,8 +295,8 @@ function showZoom(cell, pin) {
     const x = f.parts.find(r => r.start === p.start);
     return `<span class="figures">${forecastFigures([x])}</span><div>${callPill(x)}</div>${because(x)}`;
   };
-  const actualPart = p => !p.actual ? none(p.start > state.now ? "Not yet" : "No METARs") :
-    `<span class="figures">${p.actual.total > 1 ? worst(p.actual) : measured(p.actual)}</span><div>${vfrPills(p.vfr, zone, true)}</div>${metarDetails(p.actual, zone)}`;
+  const actualPart = p => !p.actual ? none(p.start > state.now ? "Not yet" : p.verdict ? "No METARs" : "Waiting for METARs") :
+    `<span class="figures">${p.actual.total > 1 ? worst(p.actual) : measured(p.actual)}</span><div>${vfrPills(p.vfr, zone, true)}${p.vfr?.hours && !p.verdict ? soFar() : ""}</div>`;
   const received = p => f.parts.find(r => r.start === p.start);
   const shown = actual ? d.parts : d.parts.filter(received);
   // One value stands for a part of the day as such, so its hours are only shown once there are several.
@@ -321,7 +320,7 @@ const pinned = () => $("zoom").classList.contains("pinned");
 
 function bookingRow(b) {
   const a = state.airports[b.airport] || { name: b.airport, tz: "UTC" }, key = `booking ${b.id}`, v = b.verdict, now = b.latest;
-  const status = v ? (v.total ? vfrPills(b.vfr, a.tz, true) : pill(VERDICTS.no_data)) : now ? partCall(now) : none(b.end < state.now ? "Waiting for METARs" : "No forecast yet");
+  const status = v ? (v.total ? vfrPills(b.vfr, a.tz, true) : pill(VERDICTS.no_data)) : b.end < state.now ? none("Waiting for METARs") : now ? partCall(now) : none("No forecast yet");
   return `<details class="row booking" data-key="${key}" ${open.has(key) ? "open" : ""}><summary><span class="cell"><b>${esc(a.name)}</b> ${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}<br><span class="soft small">${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC · ${esc(b.rules_name)}${b.note ? ` · ${esc(b.note)}` : ""}</span></span>
     <span class="cell"><span class="soft small">When you started</span><br>${b.when_booked ? partCall(b.when_booked) : none("No forecast")}</span>
     <span class="cell"><span class="soft small">${v ? "Result" : "Now"}</span><br>${status}</span>
@@ -348,12 +347,13 @@ function draw() {
 async function load() {
   state = await api("/api/state");
   if (Object.keys(state.airports).join() !== listed) setup();
-  $("refresh").hidden = !state.owner;
   state.bookings = slots().length ? (await api("/api/slots", { slots: slots() })).slots : [];
   ({ days, current } = await api(`/api/days?airport=${code}&rules=${$("rules").value}`));
   draw();
   const last = state.last_collect;
-  $("updated").textContent = last ? `Forecasts updated ${new Date(last.time * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, every ${state.every} hours while running` : "Collecting the first forecasts…";
+  const at = t => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  $("updated").textContent = last ? `Updated: forecasts ${at(last.time)}${state.metars_until ? ` · METARs ${at(state.metars_until)}` : ""}` : "Collecting the first forecasts…";
+  $("every").textContent = state.every; $("metar-every").textContent = state.metar_every;
   say(last?.errors?.length ? "Some data could not be updated:\n" + last.errors.join("\n") : "");
 }
 

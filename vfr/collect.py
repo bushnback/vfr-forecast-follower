@@ -28,7 +28,7 @@ def save_metars(store, sources, codes, now):
 
 
 def refresh_metars(store, sources, config):
-    """Keep the actual weather current between full rounds. One small request covers every airport."""
+    """The scheduled METAR round. Forecasts have their own, because a missed forecast cannot be fetched later."""
     with lock:
         save_metars(store, sources, sorted(config["airports"]), time.time())
 
@@ -58,12 +58,13 @@ def first_weather(store, sources, code, airport):
     return bool(metars)
 
 
-def collect(store, sources, config):
+def collect(store, sources, config, metars=True):
     with lock:
         now, codes = time.time(), sorted(config["airports"])
         errors = save_forecasts(store, sources, config["airports"], now)
         try:
-            save_metars(store, sources, codes, now)
+            if metars:
+                save_metars(store, sources, codes, now)
         except Exception as error:
             errors.append(f"METAR: {error}")
         store.set_meta("last_collect", {"time": int(now), "errors": errors})
