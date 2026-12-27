@@ -2,6 +2,8 @@
 
 Ever had to book a plane in advance and had to take a guess at the weather? This tool allows you to follow weather at an airport over different time horizons and see how your predictions go.
 
+**Try it:** https://vfr.infusion-dev.party
+
 Follow an airport and watch each day's VFR outlook firm up, from about 9 days out until METARs show what really happened. Each date is a row: what was forecast 10, 7, 5, 3, 2 and 1 day before, then the actual weather, each with a VFR verdict. Open a day to follow the morning, midday or afternoon as a slot.
 
 ## Run it on a computer
