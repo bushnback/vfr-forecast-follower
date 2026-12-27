@@ -1,0 +1,89 @@
+# VFR Forecast Follower
+
+Ever had to book a plane in advance and had to take a guess at the weather? This tool allows you to follow weather at an airport over different time horizons and see how your predictions go.
+
+Follow an airport and watch each day's VFR outlook firm up, from about 9 days out until METARs show what really happened. Each date is a row: what was forecast 10, 7, 5, 3, 2 and 1 day before, then the actual weather, each with a VFR verdict. Open a day to follow the morning, midday or afternoon as a slot.
+
+## Run it on a computer
+
+Python 3.10 or later on Linux, Mac or Windows. There is nothing to install on Linux and Mac.
+
+    python3 app.py
+
+On Windows use `python app.py`, after running `pip install -r requirements.txt` once. Then open http://localhost:8765. Add `--no-browser` to stop it opening a browser.
+
+The app collects forecasts every 6 hours and METARs every 30 minutes **while it is running**, and at start-up if it missed a round. Forecasts missed while it is off cannot be recovered. METARs can, for about 29 days.
+
+To collect without leaving it open, schedule `python3 app.py collect`, for example with cron:
+
+    15 */6 * * * cd /path/to/vfr-forecast-follower && python3 app.py collect
+
+Everything is saved in `weather.db`. Copy the whole folder to move to another computer.
+
+## Run it on a server, in a container
+
+With Docker and its Compose plugin, in this folder:
+
+    cp .env.example .env        # then add your contact details
+    docker compose up -d --build
+
+It restarts with the server and keeps its data in the volume `weather`. To update: `git pull`, then the same command.
+
+**The app has no login**, so anyone who can reach it can add airports and change the slots you follow. By default only the server itself can reach it. Ways to open it:
+
+- **Just you**, from your own computer: `ssh -L 8765:localhost:8765 your-server`, then http://localhost:8765. Nothing to change.
+- **Your home network**: in `.env` set `VFR_PUBLISH` to the server's address, such as `192.168.1.20`, and `VFR_ADDRESS` to `192.168.1.20:8765`. Docker opens the port past firewalls such as ufw.
+- **The internet**: use a reverse proxy with HTTPS and a password (Caddy, nginx or Traefik) in front of `127.0.0.1:8765`. It must pass on the original host name. Set `VFR_ADDRESS` to that name, such as `vfr.example.com`.
+
+To bring data you already have, put your `weather.db` in this folder on the server and run:
+
+    docker compose down
+    docker compose run --rm -T app sh -c 'cat > /data/weather.db' < weather.db
+    docker compose up -d
+
+To load past data: `docker compose exec app python load_history.py`. Changes to `config.json` need `docker compose up -d --build`.
+
+## Sources
+
+| When | Source |
+|---|---|
+| About 9 days to 24 hours before | MET Norway Locationforecast |
+| Last 24 hours | TAF from aviationweather.gov (Norway is used where the TAF does not reach) |
+| Afterwards | METAR from aviationweather.gov: the final verdict |
+
+## Settings (`config.json`, restart to apply)
+
+- `contact`: MET Norway asks apps to identify themselves. Put an email or website here, or in `VFR_CONTACT`; it is sent to the weather sources.
+- `port`: the container setup expects 8765.
+- `airports`: the permanent airports, which the app cannot remove. `elev_m` is the airport elevation in metres.
+- `regions`: the countries whose airports can be added in the app, and the rule set each starts with.
+- `rules`: the VFR limits. Copy an entry to make stricter personal ones, including `max_wind_kt` and `max_gust_kt`. The early guess uses wind but not gusts. A followed slot keeps the limits it was made with.
+- `forecast_columns`: the days before that get a column. A forecast in between goes in the next column up, so 5 also covers 4.
+- `day_parts`: the hours of morning, midday and afternoon, in airport time. They are cut to daylight, including civil twilight.
+- `guess`: the thresholds behind the early guess. Forecasts are saved as they arrived, so a change here re-scores the past as well.
+
+## Adding airports
+
+**+ Add airport** takes an ICAO code and a question for a pilot, with new numbers each time. It keeps out simple bots, not a determined one. Only airports in Europe, the USA and Australia with a control tower are accepted. The tower, listed by aviationweather.gov, stands for controlled airspace; some UK airfields have a tower outside it. Added airports are kept in `weather.db` and can be removed again once you follow no slots there. Their saved weather stays. A new airport starts with about 4 days of METARs and no past forecasts; `load_history.py` can fill those in.
+
+## How it decides
+
+Every forecast is either *likely* or *unlikely* VFR.
+
+- **Long-range forecast**, from the worst value sent for the period. *Unlikely* if low cloud is 40% or more with an estimated base below the ceiling limit, or with steady rain; if the air is almost saturated with little wind (mist); or if the wind is above a personal limit. Otherwise *likely*. The forecast has no visibility or cloud base, so the base is estimated as (temperature − dew point) × 400 ft. Heavy low cloud with a base above the limit is *likely*; to make it *unlikely* on amount alone, lower `low_cloud_unlikely_above_pct` in `config.json` from 100 (off), for example to 75. It is hourly for about 2.5 days and then has one value every 6 hours. Only values that were sent are used: one value is shown as one value, several as a range, and nothing is filled in between. A value on the boundary between two parts belongs to the part that ends there. A part of the day without a value of its own is left out. A followed slot on such a part follows the call for the whole day, labelled as such. Loaded history is cut back to the same steps.
+- **Percentage**: how sure the app is, by its own estimate; 50% is a coin toss. For the long-range forecast it comes from how clear-cut the signals are, and shrinks with days ahead. For a TAF it depends on how far the main forecast is from the limits, and drops with TEMPO or PROB periods. The Analysis tab compares it with how often the calls were right.
+- **TAF**. The main forecast decides. TEMPO and PROB periods below the limits are shown as a note.
+- **Whole day**: whichever call most of its parts get. A tie is *unlikely*.
+- **METAR**. *VFR* only if every report in the period meets the limits; *partly* if some do.
+
+Cloud heights are above the airfield. Terrain and route are not considered. This is a planning aid, not a weather briefing.
+
+## Past data
+
+`python3 load_history.py` fills in about 4 weeks of past forecasts, TAFs and METARs, once. Past forecasts come from Open-Meteo's archive of the same ECMWF model. The app itself only asks Open-Meteo for the time zone of an added airport. Run it on a new installation, after the app has collected at least once.
+
+## Code
+
+`vfr/rules.py` all VFR logic · `vfr/sources.py` downloads · `vfr/collect.py` update round · `vfr/airports.py` adding and removing airports · `vfr/report.py` days, followed slots and analysis · `vfr/sun.py` daylight · `vfr/store.py` database · `static/index.html` page · `Dockerfile`, `compose.yaml` container · `.github/workflows/check.yml` tests and container check on GitHub
+
+Tests: `python3 -m unittest discover tests`

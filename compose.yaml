@@ -1,0 +1,24 @@
+services:
+  app:
+    build: .
+    image: vfr-forecast-follower
+    container_name: vfr-forecast-follower
+    restart: unless-stopped
+    ports:
+      # Only this server can reach it unless VFR_PUBLISH says otherwise. The app has no login.
+      - "${VFR_PUBLISH:-127.0.0.1}:8765:8765"
+    environment:
+      VFR_ADDRESS: ${VFR_ADDRESS:-}
+      VFR_CONTACT: ${VFR_CONTACT:-}
+    volumes:
+      - weather:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  weather:

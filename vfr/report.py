@@ -1,0 +1,318 @@
+"""Turns saved forecasts and METARs into what the page shows: days, bookings and the analysis."""
+from bisect import bisect_left, bisect_right
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from . import rules
+from .sun import daylight
+
+HOUR = 3600
+DAY = 24 * HOUR
+SETTLE_AFTER = 20 * 60   # let the last METAR arrive
+HOURLY_FOR = 58 * HOUR   # the live forecast is hourly for about this long, then 6-hourly
+REPORT_HOLDS = 2 * HOUR  # a METAR counts until the next one, but not longer than this
+KEEP_WAITING = DAY       # wait this long for missing METARs before judging with what exists
+
+
+def local_time(day, clock, zone):
+    """Local airport time to Unix seconds."""
+    return int(datetime.fromisoformat(f"{day}T{clock}").replace(tzinfo=ZoneInfo(zone)).timestamp())
+
+
+def issue_time(forecast):
+    """When the source published it, which can be a few hours before the app saw it."""
+    text = forecast["data"].get("issueTime") if forecast["source"] == "TAF" else forecast["issued"]
+    try:
+        return int(datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp())
+    except (AttributeError, ValueError):
+        return forecast["taken"]
+
+
+def trend(calls):
+    if len(calls) < 2:
+        return "first forecast"
+    if calls[-1] != calls[-2]:
+        return "improving" if calls[-1] == "likely" else "worsening"
+    same = next((i for i, c in enumerate(reversed(calls)) if c != calls[-1]), len(calls))
+    return f"steady for {same} forecasts"
+
+
+def day_parts(airport, day, config):
+    """Morning, midday and afternoon, cut to usable daylight. Parts with under an hour of light are dark."""
+    light = daylight(airport["lat"], airport["lon"], day)
+    out = []
+    for name, (first, last) in config["day_parts"].items():
+        start, end = (local_time(day.isoformat(), t, airport["tz"]) for t in (first, last))
+        if light:
+            start, end = max(start, light[0]), min(end, light[1])
+        out.append({"name": name, "start": start, "end": end, "dark": not light or end - start < HOUR})
+    return out
+
+
+class Weather:
+    """Everything saved for one airport, ready to judge any period."""
+
+    def __init__(self, store, code, config, since=0):
+        self.settings = config["guess"]
+        self.forecasts = store.forecasts(code, since)
+        for f in self.forecasts:
+            f["issue_time"] = issue_time(f)
+            if f["source"] == "History":  # the archive has every hour filled in: keep what the live feed would send
+                f["data"] = rules.as_sent(f["data"], f["taken"] + HOURLY_FOR)
+        self.taken = [f["taken"] for f in self.forecasts]
+        self.metars = store.metars(code, since)
+        self.metar_times = [m["obsTime"] for m in self.metars]
+
+    def _judge(self, forecast, start, end, limits, opening=True):
+        lead = (start - forecast["taken"]) / HOUR
+        if forecast["source"] == "TAF":
+            result = rules.read_taf(forecast["data"], start, end, limits) if lead <= 24 else None
+        else:
+            result = rules.guess(forecast["data"], start, end, limits, self.settings, opening)
+            if result:
+                result["certainty"] = rules.certainty(result.pop("strength"), lead)
+        return result and {"taken": forecast["taken"], "issued": forecast["issue_time"], "lead_hours": lead, "source": forecast["source"], **result}
+
+    def _split(self, forecast, periods, limits, day):
+        """Judge each period on the values sent for it. Returns (results for the day, results per period).
+
+        If any period has no value of its own, the day is judged as a whole on all its values,
+        and that result, marked whole_day, stands in for the periods without one.
+        """
+        own = [self._judge(forecast, start, end, limits, start <= day[0][0]) for start, end in periods]
+        if all(own):
+            return own, own
+        whole = self._judge(forecast, day[0][0], day[-1][1], limits) if forecast["source"] != "TAF" else None
+        if not whole:
+            return [], []
+        whole["whole_day"] = True
+        return [whole], [o or whole for o in own]
+
+    def history(self, start, end, limits, day):
+        """Every forecast made for the period. Once a TAF covers it, Norway is no longer used."""
+        out, has_taf = [], False
+        first = bisect_left(self.taken, start - 11 * DAY)
+        for f in self.forecasts[first:bisect_left(self.taken, start)]:
+            result = self._split(f, [(start, end)], limits, day)[0]
+            if not result:
+                continue
+            result = result[0]
+            if f["source"] == "TAF" and not has_taf:
+                has_taf = True
+                out = [h for h in out if h["taken"] < f["taken"]]
+            if f["source"] == "TAF" or not has_taf:
+                out.append(result)
+        return out
+
+    def stages(self, periods, zone, limits, columns, day=None):
+        """What was forecast for a day at each stage, such as 10, 7, 5, 3, 2 and 1 days before.
+
+        A forecast belongs to the nearest stage at or above its age in calendar days, so with
+        those stages the 5-day one takes 5 or 4 days. Each stage keeps its earliest day, and
+        the last forecast collected on that day. The final stage uses TAF once it covers the day.
+        """
+        if not periods:
+            return {}
+        zone = ZoneInfo(zone)
+        target = datetime.fromtimestamp(periods[0][0], zone).date()
+        found, tafs = {}, {}
+        first = bisect_left(self.taken, periods[0][0] - (max(columns) + 2) * DAY)
+        for f in self.forecasts[first:bisect_left(self.taken, periods[-1][0])]:
+            if f["source"] == "TAF":
+                for i, (start, end) in enumerate(periods):
+                    if f["taken"] < start and (result := self._judge(f, start, end, limits)):
+                        tafs[i] = result
+            else:
+                days = (target - datetime.fromtimestamp(f["taken"], zone).date()).days
+                stage = min((c for c in columns if c >= days), default=None)
+                if stage:
+                    found.setdefault(stage, []).append((days, f["taken"], f))
+
+        out = {}
+        for stage, options in found.items():
+            best = []
+            for days, _, f in sorted(options, key=lambda o: o[:2], reverse=True):
+                ahead = [p for p in periods if f["taken"] < p[0]]
+                results, each = self._split(f, ahead, limits, day or periods) if ahead else ([], [])
+                if len(results) > len(best):
+                    best, best_days, parts = results, days, list(zip(ahead, each))
+                if len(best) == len(periods):
+                    break
+            if best:
+                out[stage] = self._stage(best, best_days, parts)
+        last = min(columns)
+        if tafs and (len(tafs) == len(periods) or last not in out or out[last]["days"] == 0):
+            results = [tafs[i] for i in sorted(tafs)]
+            days = (target - datetime.fromtimestamp(results[0]["taken"], zone).date()).days
+            out[last] = self._stage(results, days, [(periods[i], tafs[i]) for i in sorted(tafs)])
+        return out
+
+    @staticmethod
+    def _stage(results, days, parts):
+        """parts: (period, result) for each part. Only those with values of their own are sent along."""
+        call, sure = rules.day_call([(r["call"], r["certainty"]) for r in results])
+        return {"call": call, "reasons": rules.merge_reasons(results) if call == "unlikely" else {},
+                "certainty": sure, "forecasts": results, "days": days,
+                "parts": [{"start": p[0], **r} for p, r in parts if not r.get("whole_day")],
+                "source": results[0]["source"], "issued": max(r["issued"] for r in results)}
+
+    def observed(self, start, end, limits, opening=True):
+        """The METARs so far in a period, whether or not it has finished. None if there are none yet."""
+        found = self.metars[(bisect_left if opening else bisect_right)(self.metar_times, start):bisect_right(self.metar_times, end)]
+        result = rules.verdict(found, limits)
+        return result if result["total"] else None
+
+    def vfr_hours(self, start, end, limits, zone, now, whole_hours=False):
+        """When it was VFR, by the clock hour: an hour counts if it was VFR for more than half of it.
+
+        So short dips and short breaks disappear, and hours in a row become one period. Only finished
+        hours count. whole_hours: leave out the part-hours at either end.
+        """
+        offset = int(datetime.fromtimestamp(start, ZoneInfo(zone)).utcoffset().total_seconds()) % HOUR
+        def next_hour(t):
+            return t - (t + offset) % HOUR + HOUR
+        if whole_hours:
+            start, end = next_hour(start - 1), next_hour(end) - HOUR
+        found = self.metars[max(0, bisect_left(self.metar_times, start) - 1):bisect_right(self.metar_times, end)]
+        reports = [(r["time"], not r["broken"]) for r in rules.verdict(found, limits)["reports"]]
+        ends = [min(t + REPORT_HOLDS, after) for (t, _), after in zip(reports, [r[0] for r in reports[1:]] + [end])]
+        periods, hours, good_hours, t = [], 0, 0, start
+        while t < end and (stop := min(next_hour(t), end)) <= now:
+            spans = [(max(0, min(stop, e) - max(t, s)), good) for (s, good), e in zip(reports, ends)]
+            known, vfr = sum(x for x, _ in spans), sum(x for x, good in spans if good)
+            if known:
+                hours += 1
+                if vfr * 2 > known:
+                    good_hours += 1
+                    if periods and periods[-1][1] == t:
+                        periods[-1][1] = stop
+                    else:
+                        periods.append([t, stop])
+            t = stop
+        return {"periods": periods, "hours": hours, "good": good_hours}
+
+    def verdict(self, start, end, limits, now):
+        """What the METARs say, or None while the period is unfinished or reports are missing."""
+        if now < end + SETTLE_AFTER:
+            return None
+        found = self.metars[bisect_left(self.metar_times, start):bisect_right(self.metar_times, end)]
+        result = rules.verdict(found, limits)
+        if result["total"] < max(1, (end - start) // HOUR) and now - end < KEEP_WAITING:
+            return None
+        return result
+
+
+def flying_day(airport, start, config):
+    """The usable parts of the day that a booking is on."""
+    day = datetime.fromtimestamp(start, ZoneInfo(airport["tz"])).date()
+    return [(p["start"], p["end"]) for p in day_parts(airport, day, config) if not p["dark"]] or [(start, start + HOUR)]
+
+
+def judged(weather, start, end, limits, now, day):
+    history = weather.history(start, end, limits, day)
+    return {"latest": history[-1] if history else None, "trend": trend([h["call"] for h in history]) if history else None,
+            "history": history,
+            "verdict": weather.verdict(start, end, limits, now)}
+
+
+def airport_view(store, config, code, limits, now):
+    """Recent and coming days for one airport, each split into parts."""
+    airport = config["airports"][code]
+    today = datetime.fromtimestamp(now, ZoneInfo(airport["tz"])).date()
+    weather = Weather(store, code, config, now - (config["days_back"] + 12) * DAY)
+    days = []
+    for offset in range(-config["days_back"], config["days_ahead"] + 1):
+        day = today + timedelta(days=offset)
+        parts = day_parts(airport, day, config)
+        periods = [(p["start"], p["end"]) for p in parts if not p["dark"]]
+        for part in parts:
+            if not part["dark"]:
+                part.update(judged(weather, part["start"], part["end"], limits, now, periods))
+                part["actual"] = weather.observed(part["start"], part["end"], limits, part["start"] == periods[0][0])
+                part["vfr"] = weather.vfr_hours(part["start"], part["end"], limits, airport["tz"], now)
+        light = [p for p in parts if not p["dark"]]
+        stages = weather.stages(periods, airport["tz"], limits, config["forecast_columns"])
+        if offset < 0 and not stages:
+            continue  # before the airport was followed
+        sun = daylight(airport["lat"], airport["lon"], day)
+        days.append({"date": day.isoformat(), "offset": offset, "parts": parts, "stages": stages,
+                     "vfr": sun and offset <= 0 and weather.vfr_hours(*map(int, sun), limits, airport["tz"], now, whole_hours=True) or None,
+                     "verdict": light and weather.verdict(light[0]["start"], light[-1]["end"], limits, now) or None,
+                     "actual": light and weather.observed(light[0]["start"], light[-1]["end"], limits) or None})
+    return days
+
+
+def current_weather(store, code, limits, now):
+    """The latest METAR, judged against the limits."""
+    found = store.metars(code, now - 6 * HOUR)
+    return rules.verdict(found[-1:], limits) if found else None
+
+
+def bookings_view(store, config, now):
+    out, cache = [], {}
+    for b in store.bookings():
+        if b["airport"] in config["airports"]:
+            weather = cache.setdefault(b["airport"], None) or Weather(store, b["airport"], config)
+            cache[b["airport"]] = weather
+            b.update(judged(weather, b["start"], b["end"], b["rules"], now,
+                            flying_day(config["airports"][b["airport"]], b["start"], config)))
+            b["vfr"] = weather.vfr_hours(b["start"], b["end"], b["rules"], config["airports"][b["airport"]]["tz"], now)
+            before = [h for h in b["history"] if h["taken"] <= b["created"]]
+            b["when_booked"] = before[-1] if before else None
+        out.append(b)
+    return out
+
+
+def analysis(store, config, now, airport="", rules_name="", only_bookings=False):
+    """For each stage (days before), how VFR the days turned out for each kind of call."""
+    cases = []  # (airport, periods to judge, limits)
+    if only_bookings:
+        cases = [(b["airport"], [(b["start"], b["end"])], b["rules"]) for b in store.bookings()
+                 if airport in ("", b["airport"]) and b["airport"] in config["airports"]]
+    else:
+        for code, place in config["airports"].items():
+            starts = store.rows("SELECT (SELECT MIN(taken) FROM forecasts WHERE airport=?) AS forecast,"
+                                " (SELECT MIN(obs_time) FROM metars WHERE airport=?) AS metar", code, code)[0]
+            if airport not in ("", code) or None in starts.values():
+                continue
+            first = max(starts.values())  # from here on there are both forecasts and results
+            day, last = (datetime.fromtimestamp(t, ZoneInfo(place["tz"])).date() for t in (first, now))
+            while day <= last:
+                light = [(p["start"], p["end"]) for p in day_parts(place, day, config) if not p["dark"]]
+                if light and light[0][0] >= first:
+                    cases.append((code, light, config["rules"][rules_name or place["rules"]]))
+                day += timedelta(days=1)
+    counts, table, cache = dict.fromkeys(("vfr", "partly", "not_vfr", "no_data"), 0), {}, {}
+    right, mostly = {}, 0
+    sureness = {name: {"total": 0, "right": 0} for name in ("Under 65%", "65–75%", "80% or more")}
+    for code, periods, limits in cases:
+        if periods[-1][1] > now:
+            continue
+        if code not in cache:
+            cache[code] = Weather(store, code, config)
+        result = cache[code].verdict(periods[0][0], periods[-1][1], limits, now)
+        if not result:
+            continue
+        counts[result["result"]] += 1
+        if result["result"] == "no_data":
+            continue
+        share = result["good"] / result["total"]
+        was_vfr = share > 0.5  # like the forecast for a day: what most of it was
+        mostly += was_vfr
+        zone = config["airports"][code]["tz"]
+        for stage, said in cache[code].stages(periods, zone, limits, config["forecast_columns"],
+                                               flying_day(config["airports"][code], periods[0][0], config)).items():
+            cell = table.setdefault(stage, {}).setdefault(said["call"], {"total": 0, "share": 0})
+            cell["total"] += 1
+            cell["share"] += share
+            row = right.setdefault(stage, {"total": 0, "right": 0})
+            row["total"] += 1
+            correct = (said["call"] == "likely") == was_vfr
+            row["right"] += correct
+            sure = said["certainty"]
+            group = sureness["80% or more" if sure > 0.775 else "65–75%" if sure > 0.625 else "Under 65%"]
+            group["total"] += 1
+            group["right"] += correct
+    return {"counts": counts, "judged": sum(counts.values()) - counts["no_data"], "mostly_vfr": mostly,
+            "sureness": [{"said": k, **v} for k, v in sureness.items() if v["total"]],
+            "stages": [{"stage": k, "calls": table[k], **right[k]} for k in config["forecast_columns"] if k in table]}

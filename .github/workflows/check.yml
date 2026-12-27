@@ -1,0 +1,35 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover tests
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait --wait-timeout 90
+      - name: The page and its data load
+        run: |
+          curl -fsS http://localhost:8765/ | grep -q "VFR Forecast Follower"
+          curl -fsS "http://localhost:8765/api/days?airport=EFHK&rules=EASA" | grep -q '"days"'
+      - name: Other addresses are refused
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: example.com' http://localhost:8765/)" = 403
+      - name: Data is still there after a restart, and it stops at once
+        run: |
+          docker compose exec -T app sh -c 'test -s /data/weather.db'
+          time docker compose down --timeout 60
+          docker compose run --rm -T app sh -c 'test -s /data/weather.db'
+      - if: failure()
+        run: docker compose logs

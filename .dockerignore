@@ -1,0 +1,7 @@
+*
+!app.py
+!load_history.py
+!config.json
+!vfr
+!static
+**/__pycache__

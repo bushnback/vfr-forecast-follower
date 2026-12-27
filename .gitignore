@@ -1,0 +1,5 @@
+# Your own data and settings
+weather.db*
+.env
+
+__pycache__/

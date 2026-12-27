@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VFR Forecast Follower</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f4f6f8, #12171c); --card: light-dark(#fff, #1b2229); --ink: light-dark(#17212b, #e6ebf0);
+  --soft: light-dark(#5a6875, #9aa8b5); --line: light-dark(#d9dfe5, #303a44); --accent: light-dark(#0b5cab, #7db7f0);
+  --good: light-dark(#17693a, #7ed6a0); --goodbg: light-dark(#dff3e6, #173a26);
+  --mid: light-dark(#7a5200, #f0c465); --midbg: light-dark(#fdf0d0, #40310e);
+  --bad: light-dark(#a02622, #f5a09b); --badbg: light-dark(#fbe3e1, #461f1d); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
+main, header, footer { max-width: 1560px; margin: auto; padding: 0 20px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding-top: 24px; }
+h1 { font-size: 22px; margin: 0; } h2 { font-size: 17px; margin: 28px 0 10px; }
+nav { display: flex; gap: 4px; margin-right: auto; }
+button, input, select { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--card); padding: 7px 11px; }
+button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+nav button { border-color: transparent; background: none; } nav button[aria-selected=true] { background: var(--card); border-color: var(--line); font-weight: 600; }
+.primary { background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #0d1a26); font-weight: 600; }
+.intro { max-width: 75ch; margin: 14px 0 0; color: var(--soft); }
+.soft { color: var(--soft); } .small { font-size: 13px; }
+label { display: grid; gap: 3px; font-size: 13px; color: var(--soft); } label > * { font-size: 15px; color: var(--ink); }
+.msg { background: var(--badbg); color: var(--bad); border-radius: 8px; padding: 9px 13px; margin: 14px 0 0; white-space: pre-line; } .msg:empty { display: none; }
+.bar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; margin-top: 24px; }
+.airports { display: flex; flex-wrap: wrap; gap: 6px; margin-right: auto; } .airports button { padding: 9px 18px; font-weight: 600; }
+.airports button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #0d1a26); }
+.airports .add { font-weight: 400; border-style: dashed; } h2 button { font-size: 13px; font-weight: 400; padding: 3px 9px; margin-left: 6px; }
+dialog { width: min(460px, calc(100vw - 24px)); background: var(--card); color: var(--ink); border: 1px solid var(--accent); border-radius: 10px; padding: 18px; }
+dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; gap: 14px; } dialog h2, dialog p, dialog .msg { margin: 0; } dialog .buttons { display: flex; gap: 8px; justify-content: end; }
+.row { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
+.row summary { display: grid; grid-template-columns: 1.3fr 1.1fr repeat(3, 1fr); gap: 4px 12px; align-items: center; padding: 10px 15px; cursor: pointer; list-style: none; }
+.row summary::-webkit-details-marker { display: none; }
+.row.booking summary { grid-template-columns: 1.6fr 1fr 1fr 1.2fr; }
+.now { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 11px 15px; margin-bottom: 14px; } .now .line span:not(:last-child)::after { content: " · "; }
+.actual { border-left: 3px solid var(--accent); padding-left: 8px; } .figures { display: grid; margin-top: 5px; font-size: 13px; line-height: 1.4; } .row summary { align-items: start; }
+.cell { min-width: 0; }
+.row .body { border-top: 1px solid var(--line); padding: 14px 15px; }
+.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.part { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.part dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin: 0; font-size: 14px; } .part dd { margin: 0; text-align: right; }
+.part button { margin-top: auto; } .part ul { margin: 0; padding-left: 18px; font-size: 14px; }
+.guess { font-style: italic; } .grid .base { font-size: 12px; letter-spacing: -.035em; }
+.because { font-size: 12px; line-height: 1.35; margin-top: 4px; } td .because, td .wrap { width: 0; min-width: 100%; white-space: normal; } .because ul { margin: 0; padding-left: 14px; }
+h3 { font-size: 14px; margin: 18px 0 4px; } .goodt { color: var(--good); } .badt { color: var(--bad); } .midt { color: var(--mid); }
+.grid .result .figures { white-space: normal; }
+.spells { display: flex; flex-wrap: wrap; gap: 3px; }
+td.more { cursor: pointer; } td.more:hover, td.more.pinned { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+td.more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#zoom { position: fixed; z-index: 10; width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; overscroll-behavior: contain; box-sizing: border-box; background: var(--card); border: 1px solid var(--accent); border-radius: 10px; padding: 14px; box-shadow: 0 8px 30px rgb(0 0 0 / .35); }
+#zoom:not(.pinned) { pointer-events: none; } #zoom:not(.pinned) .close { display: none; }
+#zoom .top { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 10px; } #zoom .parts { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.grid { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+.grid table { width: 100%; border-collapse: separate; border-spacing: 0; } .grid th, .grid td { padding: 10px 4px 10px 6px; min-width: 74px; border-bottom: 1px solid var(--line); }
+.grid tr:last-child > * { border-bottom: 0; } .grid thead th { vertical-align: bottom; } .grid .figures { margin: 0 0 6px; white-space: nowrap; font-size: 12.5px; letter-spacing: -.01em; }
+.grid .date { position: sticky; left: 0; z-index: 1; background: var(--card); min-width: 92px; padding-left: 12px; border-right: 1px solid var(--line); color: var(--ink); }
+.grid .result { min-width: 124px; border-left: 2px solid var(--accent); padding-left: 11px; }
+.grid .date button { padding: 3px 9px; font-size: 13px; margin-top: 6px; font-weight: 400; }
+.detail > td { background: var(--bg); } .detail .inside { position: sticky; left: 12px; max-width: min(1000px, calc(100vw - 80px)); }
+@media (max-width: 720px) { .grid .date { min-width: 84px; padding: 10px 8px; } }
+.pill { display: inline-block; border-radius: 99px; padding: 2px 11px; font-weight: 600; font-size: 13px; white-space: nowrap; background: var(--line); }
+.good { background: var(--goodbg); color: var(--good); } .mid { background: var(--midbg); color: var(--mid); } .bad { background: var(--badbg); color: var(--bad); }
+.scroll { overflow-x: auto; } table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 13px; overflow-wrap: anywhere; }
+.empty { background: var(--card); border: 1px dashed var(--line); border-radius: 10px; padding: 18px; color: var(--soft); }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; } footer { padding-block: 30px; }
+@media (max-width: 720px) {
+  .row summary { grid-template-columns: repeat(3, 1fr); } .row summary > :first-child { grid-column: span 2; }
+  .row.booking summary { grid-template-columns: 1fr 1fr; } .row.booking summary > :first-child { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>VFR Forecast Follower</h1>
+  <nav role="tablist"><button role="tab" data-tab="follow" aria-selected="true">Follow</button><button role="tab" data-tab="analysis" aria-selected="false">Analysis</button></nav>
+  <span class="soft small" id="updated"></span><button id="refresh">Update now</button>
+</header>
+<main>
+  <p class="intro">Ever had to book a plane in advance and had to take a guess at the weather? This tool allows you to follow weather at an airport over different time horizons and see how your predictions go.</p>
+  <div class="msg" id="message" role="alert"></div>
+  <section id="follow">
+    <div class="bar"><div class="airports" id="airports"></div><label>VFR rules<select id="rules"></select></label></div>
+    <div id="bookings"></div>
+    <h2 id="title"></h2>
+    <div id="now"></div>
+    <div id="days"></div>
+    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span> in daylight, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times cover all daylight, in whole hours: an hour counts if it was VFR for more than half of it. METARs are updated every 30 minutes while the app runs.</p>
+    <div id="past"></div>
+  </section>
+  <section id="analysis" hidden>
+    <div class="filters">
+      <label>Airport<select id="where"><option value="">All airports</option></select></label>
+      <label>VFR rules<select id="judge"><option value="">Each airport's own</option></select></label>
+      <label>Include<select id="only"><option value="">Every day followed</option><option value="bookings">Only slots I follow</option></select></label>
+    </div>
+    <div id="results"></div>
+  </section>
+</main>
+<footer class="soft small">Forecasts: based on data from <a href="https://api.met.no/">MET Norway</a> (CC BY 4.0); loaded history from <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). TAF and METAR: <a href="https://aviationweather.gov/">aviationweather.gov</a>.
+A planning aid only. It judges the airport, not your route or nearby terrain. Get an official briefing before you fly.</footer>
+<dialog id="adding" aria-labelledby="adding-title"><form>
+  <h2 id="adding-title">Add an airport</h2>
+  <p class="small">This tool only works with major airports in controlled airspace.</p>
+  <label>Airport code (four letters, such as ENGM)<input name="code" required maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-transform: uppercase"></label>
+  <label><span class="small">One question for the pilot: <b id="question"></b></span><input name="answer" required maxlength="20" inputmode="numeric" autocomplete="off" placeholder="A number"></label>
+  <div class="msg" role="alert"></div>
+  <div class="buttons"><button type="button" class="cancel">Cancel</button><button class="primary">Add airport</button></div>
+</form></dialog>
+<div id="zoom" role="dialog" aria-label="Parts of the day" hidden></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const CALLS = { likely: ["Likely VFR", "good"], unlikely: ["Unlikely VFR", "bad"] };
+const VERDICTS = { vfr: ["Was VFR", "good"], partly: ["Partly VFR", "mid"], not_vfr: ["Not VFR", "bad"], no_data: ["No METARs", ""] };
+const NAMES = { low_cloud: ["Low cloud cover", "%"], cloud_base: ["<i>Our est. cloud base</i>", " ft"], rain: ["Rain", " mm/h"], mist: ["Smallest gap", " °C"], wind: ["Wind", " kt"] };
+const pill = ([text, tone]) => `<span class="pill ${tone}">${text}</span>`;
+const callPill = f => pill([`${CALLS[f.call][0]} ${Math.round(f.certainty * 100)}%`, CALLS[f.call][1]]);
+const number = v => v.toLocaleString("en-GB");
+const VERY_LOW = 300;  // ft: below this the estimate only means "at or near the ground"
+const REASONS = {
+  low_cloud: (v, l) => `low cloud covers ${v}% of the sky (over ${l}%)`,
+  cloud_base: (v, l) => v < VERY_LOW ? "the air is very damp, so we expect very low cloud or fog"
+    : `we estimate cloud at about ${number(v)} ft, below the ${number(l)} ft minimum`,
+  rain: v => `steady rain (${v} mm/h) from low cloud`,
+  mist: () => "damp air and little wind, so mist or fog is possible",
+  ceiling: (v, l) => `cloud ceiling ${number(v)} ft, below the ${number(l)} ft minimum`,
+  visibility: (v, l) => `visibility ${km(v)} km, below the ${km(l)} km minimum`,
+  wind: (v, l) => `wind ${v} kt, over your ${l} kt limit`,
+  gusts: (v, l) => `gusts ${v} kt, over your ${l} kt limit` };
+const because = f => {
+  const why = { ...f.reasons };
+  if (why.cloud_base?.[0] < VERY_LOW) delete why.mist;  // already says fog
+  const list = Object.entries(why).map(([k, [v, l]]) => `<li>${REASONS[k](v, l)}</li>`);
+  return f.call === "unlikely" && list.length ? `<div class="because"><b>Why:</b><ul>${list.join("")}</ul></div>` : ""; };
+// When it was VFR according to the METARs, in whole hours. For part of a day, a plain "VFR" if it was VFR throughout.
+function vfrPills(v, zone, part) {
+  if (!v?.hours) return none("Not yet");
+  if (!v.periods.length) return pill(["Not VFR", "bad"]);
+  if (part && v.good === v.hours) return pill(["VFR", "good"]);
+  return `<span class="spells">${v.periods.map(([a, b]) => pill([`VFR ${clock(a, zone)}–${clock(b, zone)}`, "good"])).join("")}</span>`;
+}
+const none = text => `<span class="soft small">${text}</span>`;
+let zoomed = null, listed, question, state, code, current, days = [], open = new Set();
+
+const when = (t, zone, opts) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, ...opts }).format(t * 1000);
+const dayName = (t, z) => when(t, z, { weekday: "short", day: "numeric", month: "short" });
+const clock = (t, z) => when(t, z, { hour: "2-digit", minute: "2-digit" });
+const ahead = h => h >= 48 ? `${Math.floor(h / 24)} days` : `${Math.max(1, Math.round(h))} h`;
+const km = m => (m / 1000).toFixed(1).replace(".0", "");
+
+async function api(path, data) {
+  const reply = await fetch(path, data ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {});
+  const out = await reply.json();
+  if (!reply.ok) throw Object.assign(new Error(out.error || "Something went wrong."), { reply: out });
+  return out;
+}
+const say = text => { $("message").textContent = text || ""; };
+
+const feet = v => `${v.toLocaleString("en-GB")} ft`;
+const sight = v => v === null ? "10 km+" : `${km(v)} km`;
+const line = (...items) => { const text = items.filter(Boolean).join(", "); return text && `<span>${text}</span>`; };
+const span = (values, unit, mark = "") => { const lo = Math.min(...values), hi = Math.max(...values); return mark + (lo === hi ? lo.toLocaleString("en-GB") : `${lo.toLocaleString("en-GB")}${lo < 0 ? " to " : "–"}${hi.toLocaleString("en-GB")}`) + unit; };
+const warmth = (temp, dew) => (temp ? line(`Temp ${span(temp, " °C")}`) : "") + (dew ? line(`Dew point ${span(dew, " °C")}`) : "");
+// Several METARs together: the worst of them, and the figures say so.
+const worst = r => line(r.ceiling_ft === null ? "No ceiling" : `Lowest ceiling ${feet(r.ceiling_ft)}`) + line(r.visibility_m === null ? "Visibility 10 km+" : `Lowest visibility ${sight(r.visibility_m)}`) +
+  line(r.wind_kt !== null && `Wind up to ${r.wind_kt} kt`, r.gust_kt && `gusts ${r.gust_kt}`) + warmth(r.temp, r.dew);
+const measured = r => line(r.ceiling_ft === null ? "No ceiling" : `Ceiling ${feet(r.ceiling_ft)}`) + line(`Visibility ${sight(r.visibility_m)}`) +
+  line(r.wind_kt !== null && `Wind ${r.wind_kt} kt`, r.gust_kt && `gusts ${r.gust_kt}`) + warmth(r.temp, r.dew);
+
+function forecastFigures(list) {
+  // One part of a day, or all of them for the whole day. TAF gives different figures from the long-range forecast.
+  const tafs = list.filter(f => f.source === "TAF"), longRange = list.filter(f => f.source !== "TAF");
+  const low = (key, from) => from.reduce((m, f) => f[key] === null ? m : m === null ? f[key] : Math.min(m, f[key]), null);
+  const high = (key, from) => from.reduce((m, f) => Math.max(m ?? 0, f[key] ?? 0) || null, null);
+  let text = "";
+  if (tafs.length) {
+    const kinds = [...new Set(tafs.flatMap(f => f.temporary.map(t => t.type)))];
+    text += measured({ ceiling_ft: low("ceiling_ft", tafs), visibility_m: low("visibility_m", tafs), wind_kt: high("wind_kt", tafs), gust_kt: high("gust_kt", tafs) }) + (kinds.length ? `<span class="wrap">${esc(kinds.join(", "))} dips</span>` : "");
+  }
+  if (longRange.length) {
+    const all = k => longRange.flatMap(f => f[k]), rain = Math.max(...longRange.map(f => f.signals.rain.value));
+    // Same order as TAF and METAR: cloud, visibility, wind, temperature, dew point. Then what only this forecast has.
+    text += line(`Low cloud cover ${span(all("low_cloud"), "%")}`) + `<span class="guess soft">Visibility not forecast</span>` +
+      line(`Wind ${span(all("wind"), " kt")}`) + warmth(all("temp"), all("dew")) +
+      line(rain ? `Rain ${longRange.length > 1 ? "up to " : ""}${rain} mm/h` : "No rain") +
+      `<span class="guess base">Our est. base ${Math.max(...all("base")) < VERY_LOW ? "near the ground" : span(all("base"), " ft")}</span>`;
+  }
+  return text;
+}
+
+function nowBox(c, zone) {
+  if (!c?.total) return `<div class="now soft">No recent METAR.</div>`;
+  const r = c.reports[0], age = Math.max(0, Math.round((state.now - r.time) / 60));
+  return `<div class="now"><b>Actual weather now</b> ${pill(r.broken.length ? ["Below VFR limits", "bad"] : ["VFR", "good"])}
+    <span class="line">${measured(c)}</span> <span class="soft small">· METAR ${clock(r.time, zone)}, ${age < 120 ? `${age} min` : `${Math.round(age / 60)} h`} ago</span><br><code>${esc(r.raw)}</code></div>`;
+}
+
+// A booking on a part without a forecast of its own only has the call for the whole day, and says so.
+const partCall = f => (f.whole_day ? `<div class="small">Whole day:</div>` : "") + callPill(f) + because(f);
+function why(p, zone) {
+  if (p.verdict) {
+    return metarDetails(p.verdict, zone) + (p.latest ? `<div class="small">Last forecast: ${CALLS[p.latest.call][0].replace("L", "l").replace("U", "u")}.</div>` : "");
+  }
+  const f = p.latest;
+  if (!f) return "";
+  if (f.source === "TAF") return `<div class="small">TAF main forecast ${f.broken.length ? `is below limits: ${esc(f.broken.join(", "))}` : "meets the limits"}.</div>` +
+    (f.temporary.length ? `<ul>${f.temporary.map(t => `<li>${esc(t.type)} ${clock(t.from, zone)}–${clock(t.to, zone)}: ${esc(t.broken.join(", "))} below limits</li>`).join("")}</ul>` : "");
+  const row = (name, value, style = "") => `<dt${style}>${name}</dt><dd${style}>${value}</dd>`;
+  const signal = (k, range) => { const x = f.signals[k]; return `<dt>${NAMES[k][0]}</dt><dd${x.state === "bad" ? ` class="badt"` : ""}>${range ? span(range, NAMES[k][1]) : number(x.value) + NAMES[k][1]}</dd>`; };
+  if (f.whole_day) return "";
+  return `<dl>${signal("low_cloud", f.low_cloud)}${row("Visibility", "Not forecast", ` class="soft"`)}${signal("wind", f.wind)}${row("Temperature", span(f.temp, " °C"))}${row("Dew point", span(f.dew, " °C"))}${signal("mist")}${signal("rain")}${signal("cloud_base", f.base)}</dl>
+    <div class="soft small">${p.trend[0].toUpperCase() + p.trend.slice(1)}</div>`;
+}
+
+function metarDetails(r, zone) {
+  const bad = r.reports.filter(x => x.broken.length);
+  return `<div class="small">${r.good} of ${r.total} METARs met the limits.${bad.length ? " Those that did not:" : ""}</div>` +
+    (bad.length ? `<ul>${bad.map(x => `<li>${clock(x.time, zone)}: ${esc(x.broken.join(", "))}<br><code>${esc(x.raw)}</code></li>`).join("")}</ul>` : "");
+}
+
+const partName = (p, zone, noHours) => `<div><b>${esc(p.name)}</b>${p.dark || noHours ? "" : ` <span class="soft small">${clock(p.start, zone)}–${clock(p.end, zone)}</span>`}</div>`;
+
+// One part of a coming day, with the latest forecast and a button to follow it.
+function partCard(p, zone, date) {
+  const booked = state.bookings.some(b => b.airport === code && b.start === p.start && b.end === p.end) ? `<div class="small"><b>Following</b></div>` : "";
+  if (p.dark) return `<div class="part">${partName(p, zone)}${none("Less than an hour of daylight.")}</div>`;
+  if (p.start <= state.now) return `<div class="part">${partName(p, zone)}${none("Already started. See the actual weather.")}${booked}</div>`;
+  return `<div class="part">${partName(p, zone)}<div>${p.latest && !p.latest.whole_day ? callPill(p.latest) + because(p.latest) : none(`No ${esc(p.name.toLowerCase())} forecast yet.`)}</div>${why({ ...p, verdict: null }, zone)}${
+    booked || `<button data-book="${esc(p.name)}" data-date="${date}">Follow ${esc(p.name.toLowerCase())}</button>`}</div>`;
+}
+
+const dateText = (iso, opts) => new Date(`${iso}T12:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", ...opts });
+
+// The live forecast stops short of the first column, so that one is named by both.
+const daysName = k => `${k > state.days_ahead ? `${state.days_ahead}–` : ""}${k} day${k === 1 ? "" : "s"}`;
+const before = n => n === 0 ? "on the day" : `${n} day${n === 1 ? "" : "s"} before`;
+
+function stageCell(d, stage, zone) {
+  const f = d.stages[stage];
+  if (f) {
+    // Only add a note when the forecast differs from the column heading.
+    const noTaf = stage === state.columns.at(-1) && f.source !== "TAF";
+    const note = [noTaf && (d.offset >= 0 ? "TAF not out yet" : "No TAF"), f.days !== stage && before(f.days)].filter(Boolean).join(", ");
+    return `<span class="figures">${forecastFigures(f.forecasts)}</span>${callPill(f)}${because(f)}${note ? `<div class="soft small">${note}</div>` : ""}`;
+  }
+  if (d.offset <= stage) return none(d.offset > (state.columns.find(c => c < stage) ?? 0) ? "Not yet" : "–");
+  const due = new Date(`${d.date}T12:00Z`); due.setUTCDate(due.getUTCDate() - stage);
+  return none(`Due ${due.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`);
+}
+
+function resultCell(d) {
+  const r = d.verdict || d.actual, times = () => vfrPills(d.vfr, state.airports[code].tz) + (d.offset === 0 && d.vfr?.hours ? `<div class="soft small">so far</div>` : "");
+  if (!r) return d.offset === 0 && d.vfr?.hours ? times() : none(d.offset > 0 ? "Not yet" : d.offset === 0 ? "Day not started" : "Waiting for METARs");
+  if (!r.total) return pill(VERDICTS.no_data);
+  return `<span class="figures">${r.total > 1 ? worst(r) : measured(r)}</span>${times()}`;
+}
+
+function grid(list) {
+  const zone = state.airports[code].tz, stages = state.columns;
+  const head = stages.map(k => `<th scope="col">${daysName(k)}<br><span class="soft">${k === stages.at(-1) ? "TAF" : "Forecast"}</span></th>`).join("");
+  return `<div class="grid" tabindex="0"><table><thead><tr><th class="date">Date</th>${head}<th class="result">Actual weather<br><span class="soft">METAR</span></th></tr></thead><tbody>${list.map(d => {
+    const key = `${code} ${d.date}`, light = d.parts.filter(p => !p.dark);
+    const sub = d.offset === 0 ? "Today" : d.offset === 1 ? "Tomorrow" : d.offset > 0 ? `In ${d.offset} days` : d.offset === -1 ? "Yesterday" : `${-d.offset} days ago`;
+    const booked = state.bookings.some(b => b.airport === code && light.some(p => p.start < b.end && p.end > b.start));
+    const bookable = light.some(p => p.start > state.now), shown = bookable && open.has(key);
+    return `<tr><th class="date" scope="row"><b>${dateText(d.date, { weekday: "short", day: "numeric", month: "short" })}</b><br><span class="soft small">${sub}${booked ? "<br><b>Following</b>" : ""}</span>${bookable ? `<br><button data-open="${key}" aria-expanded="${shown}">${shown ? "Close" : "Follow slot"}</button>` : ""}</th>
+      ${stages.map(k => `<td${d.stages[k]?.parts.length ? ` class="more" tabindex="0" aria-haspopup="dialog" data-zoom="${d.date},${k}"` : ""}>${stageCell(d, k, zone)}</td>`).join("")}<td class="result${d.actual?.total ? ` more" tabindex="0" aria-haspopup="dialog" data-zoom="${d.date},actual` : ""}">${resultCell(d)}</td></tr>` +
+      (shown ? `<tr class="detail"><td colspan="${stages.length + 2}"><div class="inside"><div class="parts">${d.parts.map(p => partCard(p, zone, d.date)).join("")}</div></div></td></tr>` : "");
+  }).join("")}</tbody></table></div>`;
+}
+
+// Morning, midday and afternoon of one forecast, or of the actual weather: hover to look, click to keep it open.
+function showZoom(cell, pin) {
+  const [date, what] = cell.dataset.zoom.split(","), d = days.find(x => x.date === date), zone = state.airports[code].tz;
+  const f = d?.stages[what], actual = what === "actual";
+  if (!d || !f && !actual) return;
+  hideZoom();
+  const forecastPart = p => {
+    const x = f.parts.find(r => r.start === p.start);
+    return `<span class="figures">${forecastFigures([x])}</span><div>${callPill(x)}</div>${because(x)}`;
+  };
+  const actualPart = p => !p.actual ? none(p.start > state.now ? "Not yet" : "No METARs") :
+    `<span class="figures">${p.actual.total > 1 ? worst(p.actual) : measured(p.actual)}</span><div>${vfrPills(p.vfr, zone, true)}</div>${metarDetails(p.actual, zone)}`;
+  const received = p => f.parts.find(r => r.start === p.start);
+  const shown = actual ? d.parts : d.parts.filter(received);
+  // One value stands for a part of the day as such, so its hours are only shown once there are several.
+  const name = p => partName(p, zone, !actual && received(p).times?.length === 1);
+  const heading = actual ? "actual weather" : `forecast ${before(f.days)}`;
+  const from = actual ? "From METARs, airport time" : `${f.source === "TAF" ? "TAF" : "Long-range forecast"} issued ${dayName(f.issued, zone)}, ${clock(f.issued, zone)}`;
+  const box = $("zoom");
+  box.style.width = `min(${Math.max(320, shown.length * 240)}px, calc(100vw - 24px))`;
+  box.innerHTML = `<div class="top"><div><b>${dateText(date, { weekday: "short", day: "numeric", month: "short" })}, ${heading}</b><br><span class="soft small">${from}</span></div><button class="close">Close</button></div>
+    <div class="parts">${shown.map(p => `<div class="part">${name(p)}${p.dark ? none("Less than an hour of daylight.") : actual ? actualPart(p) : forecastPart(p)}</div>`).join("")}</div>`;
+  box.classList.toggle("pinned", !!pin); cell.classList.toggle("pinned", !!pin); box.hidden = false;
+  const at = cell.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, gap = 6;
+  box.style.left = `${Math.max(12, Math.min(at.left, innerWidth - w - 12))}px`;
+  const top = at.bottom + gap + h <= innerHeight ? at.bottom + gap : at.top - gap - h >= 0 ? at.top - gap - h : innerHeight - h - 12;
+  box.style.top = `${Math.max(12, top)}px`;
+  zoomed = cell;
+  if (pin) box.querySelector(".close").focus({ preventScroll: true });
+}
+function hideZoom() { $("zoom").hidden = true; $("zoom").classList.remove("pinned"); zoomed?.classList.remove("pinned"); zoomed = null; }
+const pinned = () => $("zoom").classList.contains("pinned");
+
+function bookingRow(b) {
+  const a = state.airports[b.airport] || { name: b.airport, tz: "UTC" }, key = `booking ${b.id}`, v = b.verdict, now = b.latest;
+  const status = v ? (v.total ? vfrPills(b.vfr, a.tz, true) : pill(VERDICTS.no_data)) : now ? partCall(now) : none(b.end < state.now ? "Waiting for METARs" : "No forecast yet");
+  return `<details class="row booking" data-key="${key}" ${open.has(key) ? "open" : ""}><summary><span class="cell"><b>${esc(a.name)}</b> ${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}<br><span class="soft small">${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC · ${esc(b.rules_name)}${b.note ? ` · ${esc(b.note)}` : ""}</span></span>
+    <span class="cell"><span class="soft small">When you started</span><br>${b.when_booked ? partCall(b.when_booked) : none("No forecast")}</span>
+    <span class="cell"><span class="soft small">${v ? "Result" : "Now"}</span><br>${status}</span>
+    <span class="cell soft small">${v ? `${v.good} of ${v.total} METARs met the limits` : now ? `${now.source === "TAF" ? "From TAF" : "Long-range forecast"}<br>${b.trend}` : ""}</span></summary>
+    <div class="body">${why({ ...b, start: b.start }, a.tz)}${now?.raw && !v ? `<p><code>${esc(now.raw)}</code></p>` : ""}
+    <p class="soft small">Limits: ${km(b.rules.visibility_m)} km visibility, ${b.rules.ceiling_ft.toLocaleString("en-GB")} ft ceiling.</p><button data-remove="${b.id}">Stop following</button></div></details>`;
+}
+
+function draw() {
+  const upcoming = state.bookings.filter(b => !b.verdict), done = state.bookings.filter(b => b.verdict).reverse();
+  $("bookings").innerHTML = (upcoming.length ? `<h2>Slots you follow</h2>${upcoming.map(bookingRow).join("")}` : "") + (done.length ? `<h2>Finished slots</h2>${done.map(bookingRow).join("")}` : "");
+  const a = state.airports[code], r = state.rules[$("rules").value];
+  document.querySelectorAll("#airports button").forEach(b => b.setAttribute("aria-pressed", b.dataset.code === code));
+  $("title").innerHTML = `${esc(a.name)}: next days <span class="soft small">${km(r.visibility_m)} km visibility, ${r.ceiling_ft.toLocaleString("en-GB")} ft ceiling</span>${a.added ? ` <button data-drop="${esc(code)}">Remove airport</button>` : ""}`;
+  $("now").innerHTML = nowBox(current, a.tz);
+  const hours = Object.values(state.day_parts); $("hours").textContent = `${hours[0][0]}–${hours.at(-1)[1]}`;
+  const keep = [...document.querySelectorAll(".grid")].map(g => g.scrollLeft);
+  $("days").innerHTML = grid(days.filter(d => d.offset >= 0));
+  const past = days.filter(d => d.offset < 0).reverse();
+  $("past").innerHTML = past.length ? `<h2>Past days: forecasts and what happened</h2>${grid(past)}` : "";
+  document.querySelectorAll(".grid").forEach((g, i) => { g.scrollLeft = keep[i] ?? 0; });
+}
+
+async function load() {
+  state = await api("/api/state");
+  if (Object.keys(state.airports).join() !== listed) setup();
+  ({ days, current } = await api(`/api/days?airport=${code}&rules=${$("rules").value}`));
+  draw();
+  const last = state.last_collect;
+  $("updated").textContent = last ? `Forecasts updated ${new Date(last.time * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, every ${state.every} hours while running` : "Collecting the first forecasts…";
+  say(last?.errors?.length ? "Some data could not be updated:\n" + last.errors.join("\n") : "");
+}
+
+function setup() {
+  listed = Object.keys(state.airports).join();
+  const options = o => Object.entries(o).map(([k, v]) => `<option value="${esc(k)}">${esc(v.label || v.name)}</option>`).join("");
+  $("airports").innerHTML = Object.entries(state.airports).map(([k, a]) => `<button data-code="${esc(k)}">${esc(a.name)}</button>`).join("") + `<button class="add" id="add">+ Add airport</button>`;
+  const where = $("where").value;
+  $("where").innerHTML = `<option value="">All airports</option>${options(state.airports)}`; $("where").value = where in state.airports ? where : "";
+  if (!$("rules").options.length) { $("rules").innerHTML = options(state.rules); $("judge").innerHTML += options(state.rules); }
+  const chosen = localStorage.airport in state.airports ? localStorage.airport : Object.keys(state.airports)[0];
+  if (chosen !== code) $("rules").value = state.airports[chosen].rules;
+  code = chosen;
+}
+
+async function act(button, work) {
+  button.disabled = true; say("");
+  try { await work(); await load(); } catch (error) { say(error.message); scrollTo({ top: 0 }); }
+  button.disabled = false;
+}
+
+async function showAnalysis() {
+  const r = await api(`/api/analysis?airport=${$("where").value}&rules=${$("judge").value}&only=${$("only").value}`), c = r.counts;
+  $("judge").disabled = $("only").value === "bookings";
+  if (!r.judged) { $("results").innerHTML = `<h2>Results</h2><div class="empty">Nothing finished yet. Results appear once a followed day has passed and its METARs are in.</div>`; return; }
+  const unit = $("only").value ? "slots" : "days";
+  const cell = x => x ? `${Math.round(100 * x.share / x.total)}% <span class="soft small">(${x.total} ${unit})</span>` : none("–");
+  $("results").innerHTML = `<h2>${c.vfr} of ${r.judged} ${unit} were VFR throughout</h2>
+    <p>${c.partly} partly VFR, ${c.not_vfr} not VFR at all${c.no_data ? `, ${c.no_data} without METARs (not counted)` : ""}.</p>
+    <h2>How the forecasts turned out</h2><p class="soft small">A forecast is right if it said “likely” and most of the METARs were VFR, or “unlikely” and most were not. For comparison, giving the same answer every time would have been right ${Math.round(100 * Math.max(r.mostly_vfr, r.judged - r.mostly_vfr) / r.judged)}% of the time.${r.judged < 30 ? " This is still a small sample, so treat it as an early hint." : ""}</p>
+    <div class="scroll"><table><tr><th>Forecast</th><th>Right</th>${Object.values(CALLS).map(x => `<th>VFR time when it said ${x[0].toLowerCase().replace(" vfr", "")}</th>`).join("")}</tr>${r.stages.map(d =>
+      `<tr><td>${daysName(d.stage)}</td><td><b>${Math.round(100 * d.right / d.total)}%</b> <span class="soft small">(${d.right} of ${d.total})</span></td>${Object.keys(CALLS).map(k => `<td>${cell(d.calls[k])}</td>`).join("")}</tr>`).join("")}</table></div>
+    <h2>Can you trust the percentages?</h2><p class="soft small">The percentage is the app's own estimate, from how clear-cut the signals are and how far ahead it is. “Right” should come out close to what was said.</p>
+    <div class="scroll"><table><tr><th>When it said</th><th>Right</th></tr>${r.sureness.map(x => `<tr><td>${x.said}</td><td><b>${Math.round(100 * x.right / x.total)}%</b> <span class="soft small">(${x.right} of ${x.total} forecasts)</span></td></tr>`).join("")}</table></div>`;
+}
+
+const problem = e => say(e.message);
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-selected", x === b));
+  for (const id of ["follow", "analysis"]) $(id).hidden = id !== b.dataset.tab;
+  if (b.dataset.tab === "analysis") showAnalysis().catch(problem);
+});
+const ask = q => { question = q.id; $("question").textContent = q.text; };
+const adding = $("adding"), form = adding.querySelector("form"), refuse = text => { form.querySelector(".msg").textContent = text; };
+form.querySelector(".cancel").onclick = () => adding.close();
+form.onsubmit = async e => {
+  e.preventDefault();
+  const button = form.querySelector(".primary"); button.disabled = true; button.textContent = "Checking…"; refuse("");
+  try {
+    const added = await api("/api/airports", { code: form.elements.code.value, question, answer: form.elements.answer.value });
+    localStorage.airport = added.code; adding.close(); await load();
+  } catch (error) {
+    refuse(error.message);
+    if (error.reply?.question) { ask(error.reply.question); form.elements.answer.value = ""; form.elements.answer.focus(); }
+  }
+  button.disabled = false; button.textContent = "Add airport";
+};
+$("airports").onclick = e => {
+  if (e.target.closest("#add")) { form.reset(); refuse(""); api("/api/question").then(q => { ask(q); adding.showModal(); }).catch(problem); return; }
+  const pick = e.target.closest("[data-code]"); if (!pick) return;
+  localStorage.airport = code = pick.dataset.code; $("rules").value = state.airports[code].rules; load().catch(problem);
+};
+$("rules").onchange = () => load().catch(problem);
+$("where").onchange = $("judge").onchange = $("only").onchange = () => showAnalysis().catch(problem);
+$("refresh").onclick = e => act(e.target, () => api("/api/collect", {}));
+document.addEventListener("pointerover", e => {
+  if (pinned() || e.pointerType === "touch") return;
+  const cell = e.target.closest?.("[data-zoom]");
+  if (cell !== zoomed) cell ? showZoom(cell) : hideZoom();
+});
+document.addEventListener("click", e => {
+  const cell = e.target.closest("[data-zoom]");
+  if (cell) pinned() && zoomed === cell ? hideZoom() : showZoom(cell, true);
+  else if (pinned() && (!e.target.closest("#zoom") || e.target.closest(".close"))) hideZoom();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("zoom").hidden) { const back = zoomed; hideZoom(); back?.focus({ preventScroll: true }); }
+  if (e.key === "Enter" && e.target.matches?.("[data-zoom]")) { e.preventDefault(); showZoom(e.target, true); } });
+addEventListener("scroll", () => { if (!$("zoom").hidden) hideZoom(); }, { passive: true });
+document.addEventListener("toggle", e => { const key = e.target.dataset?.key; if (key) e.target.open ? open.add(key) : open.delete(key); }, true);
+document.addEventListener("click", e => {
+  const book = e.target.closest("[data-book]"), remove = e.target.closest("[data-remove]"), toggle = e.target.closest("[data-open]");
+  if (toggle) { const key = toggle.dataset.open; open.has(key) ? open.delete(key) : open.add(key); draw(); document.querySelector(`[data-open="${key}"]`)?.focus(); }
+  const drop = e.target.closest("[data-drop]");
+  if (drop) {
+    if (!drop.dataset.sure) { drop.dataset.sure = 1; drop.textContent = "Remove this airport?"; return; }
+    act(drop, () => api("/api/airports/delete", { code: drop.dataset.drop }));
+  }
+  if (book) act(book, () => api("/api/bookings", { airport: code, rules: $("rules").value, date: book.dataset.date, part: book.dataset.book }));
+  if (remove) {
+    if (!remove.dataset.sure) { remove.dataset.sure = 1; remove.textContent = "Stop following this slot?"; return; }
+    act(remove, () => api("/api/bookings/delete", { id: +remove.dataset.remove }));
+  }
+});
+load().catch(problem);
+setInterval(() => load().catch(() => say("The app is not running. Start it again to update.")), 60000);
+</script>
+</body>
+</html>
