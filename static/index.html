@@ -126,7 +126,7 @@ const VERY_LOW = 300;  // ft: below this the estimate only means "at or near the
 const REASONS = {
   low_cloud: (v, l) => `low cloud covers ${v}% of the sky (over ${l}%)`,
   cloud_base: (v, l) => v < VERY_LOW ? "the air is very damp, so we expect very low cloud or fog"
-    : `we estimate cloud at about ${number(v)} ft, below the ${number(l)} ft minimum`,
+    : `we estimate cloud at about ${number(v)} ft (Temp, Dew pnt), below the ${number(l)} ft minimum`,
   rain: v => `steady rain (${v} mm/h) from low cloud`,
   mist: () => "damp air and little wind, so mist or fog is possible",
   ceiling: (v, l) => `cloud ceiling ${number(v)} ft, below the ${number(l)} ft minimum`,
