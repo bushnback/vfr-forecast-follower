@@ -248,11 +248,13 @@ def current_weather(store, code, limits, now):
     return rules.verdict(found[-1:], limits) if found else None
 
 
-def bookings_view(store, config, now):
+def bookings_view(store, config, bookings, now):
+    """How each followed slot looks now, or turned out. The slots come from the visitor's browser."""
     out, cache = [], {}
-    for b in store.bookings():
+    since = min((b["start"] for b in bookings), default=now) - (config["days_ahead"] + 3) * DAY
+    for b in sorted(bookings, key=lambda b: b["start"]):
         if b["airport"] in config["airports"]:
-            weather = cache.setdefault(b["airport"], None) or Weather(store, b["airport"], config)
+            weather = cache.setdefault(b["airport"], None) or Weather(store, b["airport"], config, since)
             cache[b["airport"]] = weather
             b.update(judged(weather, b["start"], b["end"], b["rules"], now,
                             flying_day(config["airports"][b["airport"]], b["start"], config)))
@@ -263,11 +265,14 @@ def bookings_view(store, config, now):
     return out
 
 
-def analysis(store, config, now, airport="", rules_name="", only_bookings=False):
-    """For each stage (days before), how VFR the days turned out for each kind of call."""
+def analysis(store, config, now, airport="", rules_name="", bookings=None):
+    """For each stage (days before), how VFR the days turned out for each kind of call.
+
+    bookings: only judge these followed slots, not every day.
+    """
     cases = []  # (airport, periods to judge, limits)
-    if only_bookings:
-        cases = [(b["airport"], [(b["start"], b["end"])], b["rules"]) for b in store.bookings()
+    if bookings is not None:
+        cases = [(b["airport"], [(b["start"], b["end"])], b["rules"]) for b in bookings
                  if airport in ("", b["airport"]) and b["airport"] in config["airports"]]
     else:
         for code, place in config["airports"].items():

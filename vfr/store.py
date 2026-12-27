@@ -16,10 +16,6 @@ CREATE TABLE IF NOT EXISTS forecasts (
 CREATE INDEX IF NOT EXISTS forecast_times ON forecasts(airport, taken);
 CREATE TABLE IF NOT EXISTS metars (
   airport TEXT, obs_time INTEGER, data TEXT NOT NULL, PRIMARY KEY(airport, obs_time));
-CREATE TABLE IF NOT EXISTS bookings (
-  id INTEGER PRIMARY KEY, airport TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
-  rules_name TEXT NOT NULL, rules TEXT NOT NULL,                         -- limits as they were when booked
-  note TEXT NOT NULL, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS downloads (
   url TEXT PRIMARY KEY, expires REAL NOT NULL, last_modified TEXT, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -68,13 +64,6 @@ class Store:
     def metars(self, airport, since=0):
         return [json.loads(r["data"]) for r in self.rows(
             "SELECT data FROM metars WHERE airport=? AND obs_time>=? ORDER BY obs_time", airport, int(since))]
-
-    def add_booking(self, airport, start, end, rules_name, rules, note):
-        self.run("INSERT INTO bookings(airport,start,end,rules_name,rules,note,created) VALUES (?,?,?,?,?,?,?)",
-                 airport, start, end, rules_name, json.dumps(rules), note, int(time.time()))
-
-    def bookings(self):
-        return [{**b, "rules": json.loads(b["rules"])} for b in self.rows("SELECT * FROM bookings ORDER BY start")]
 
     def set_meta(self, key, value):
         self.run("INSERT OR REPLACE INTO meta VALUES (?,?)", key, json.dumps(value))

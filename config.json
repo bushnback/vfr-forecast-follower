@@ -13,6 +13,7 @@
     "YSCB": {"name": "Canberra", "lat": -35.3069, "lon": 149.195, "elev_m": 575, "tz": "Australia/Sydney", "rules": "CASA"}
   },
 
+  "max_added_airports": 30,
   "regions": {
     "EASA": "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE NO IS CH LI GB IM JE GG GI FO AL BA ME MK RS KV XK MD",
     "FAA": "US",

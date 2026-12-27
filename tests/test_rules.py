@@ -246,10 +246,10 @@ class Following(unittest.TestCase):
         self.assertEqual(self.day(now)["actual"]["wind_kt"], 5)
         self.assertEqual(report.current_weather(self.store, "EFHK", EASA, now)["result"], "vfr")
         self.assertIsNone(report.current_weather(self.store, "YSSY", EASA, now))
-        self.store.add_booking("EFHK", self.morning, self.morning + 3 * H, "EASA", EASA, "")
-        booking = report.bookings_view(self.store, CONFIG, now)[0]
+        slot = {"airport": "EFHK", "start": self.morning, "end": self.morning + 3 * H, "rules": EASA, "created": int(time.time())}
+        booking = report.bookings_view(self.store, CONFIG, [dict(slot)], now)[0]
         self.assertEqual((booking["verdict"]["result"], booking["latest"]["call"]), ("vfr", "likely"))
-        out = report.analysis(self.store, CONFIG, now, only_bookings=True)
+        out = report.analysis(self.store, CONFIG, now, bookings=[slot])
         self.assertEqual((out["counts"]["vfr"], out["judged"]), (1, 1))
         self.assertEqual(out["stages"], [{"stage": 5, "calls": {"likely": {"total": 1, "share": 1}}, "total": 1, "right": 1}])
         self.assertEqual(sum(x["total"] for x in out["sureness"]), 1)
@@ -342,6 +342,7 @@ class AirportTest(unittest.TestCase):
         self.store = Store(Path(self.folder.name) / "test.db")
         self.config = airports.with_added(self.store, CONFIG)
         airports.wrong.clear()
+        airports.tries.clear()
         airports.questions.clear()
 
     def airport(self, code):
@@ -372,8 +373,7 @@ class AirportTest(unittest.TestCase):
         self.assertEqual((saved["ENGM"]["name"], saved["ENGM"]["rules"], saved["ENGM"]["tz"]), ("Oslo Gardermoen ENGM", "EASA", "Europe/Oslo"))
         self.add("KJFK")
         self.assertEqual((self.config["airports"]["KJFK"]["name"], self.config["airports"]["KJFK"]["rules"]), ("New York KJFK", "FAA"))
-        self.store.add_booking("KJFK", T0, T0 + H, "FAA", FAA, "")
-        for code in ("EFHK", "YSSY", "YSCB", "KJFK", "XXXX"):  # permanent, booked, unknown
+        for code in ("EFHK", "YSSY", "YSCB", "XXXX"):  # permanent, unknown
             with self.assertRaises(ValueError):
                 airports.remove(self.store, self.config, code)
         airports.remove(self.store, self.config, "ENGM")
@@ -399,6 +399,23 @@ class AirportTest(unittest.TestCase):
                 self.add("ENGM", wrong=1)
         with self.assertRaisesRegex(ValueError, "Too many"):
             self.add("ENGM")
+        key = airports.ask()["id"]  # another visitor is not affected
+        airports.check_answer(key, airports.questions[key][0], "someone else")
+
+    def test_limits(self):
+        full = {**self.config, "max_added_airports": 0}
+        with self.assertRaisesRegex(ValueError, "full"):
+            airports.add(self.store, self, full, {"code": "ENGM"})
+        with self.assertRaisesRegex(ValueError, "Too many attempts"):
+            for _ in range(20):
+                try:
+                    self.add("ZZZZ")
+                except ValueError as error:
+                    if "know" not in str(error):
+                        raise
+        for _ in range(airports.QUESTIONS_KEPT + 50):
+            airports.ask()
+        self.assertEqual(len(airports.questions), airports.QUESTIONS_KEPT)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 Settings for a server come from the environment: VFR_DATA, VFR_LISTEN, VFR_ADDRESS and VFR_CONTACT (see README.md).
 """
+import ipaddress
 import json
 import os
 import signal
@@ -26,28 +27,57 @@ PERMANENT = set(CONFIG["airports"])
 CONFIG = airports.with_added(STORE, CONFIG)
 SOURCES = Sources(STORE, os.environ.get("VFR_CONTACT") or CONFIG["contact"])
 LISTEN = os.environ.get("VFR_LISTEN") or "127.0.0.1"
-HOSTS = {f"localhost:{CONFIG['port']}", f"127.0.0.1:{CONFIG['port']}"}
-HOSTS |= {h.strip().lower() for h in os.environ.get("VFR_ADDRESS", "").split(",") if h.strip()}
+LOCAL = {f"localhost:{CONFIG['port']}", f"127.0.0.1:{CONFIG['port']}"}
+HOSTS = LOCAL | {h.strip().lower() for h in os.environ.get("VFR_ADDRESS", "").split(",") if h.strip()}
+MAX_SLOTS = 30
+MAX_BODY = 20_000
 
 
-def add_booking(data):
-    """Follow the morning, midday or afternoon of a day. The code calls a followed slot a booking."""
-    airport, limits = CONFIG["airports"].get(data.get("airport")), CONFIG["rules"].get(data.get("rules"))
-    if not airport or not limits:
+def new_slot(data):
+    """The morning, midday or afternoon of a day, for the visitor's browser to remember."""
+    airport = CONFIG["airports"].get(data.get("airport"))
+    if not airport or data.get("rules") not in CONFIG["rules"]:
         raise ValueError("Choose an airport and a rule set.")
     try:
         day = date.fromisoformat(str(data.get("date")))
     except ValueError:
         raise ValueError("Choose a date.") from None
-    parts = report.day_parts(airport, day, CONFIG)
-    part = next((p for p in parts if p["name"] == data.get("part") and not p["dark"]), None)
+    if abs((day - date.today()).days) > CONFIG["days_ahead"] + 2:
+        raise ValueError("That day is too far away.")
+    part = next((p for p in report.day_parts(airport, day, CONFIG) if p["name"] == data.get("part") and not p["dark"]), None)
     if not part:
         raise ValueError("That part of the day can't be followed.")
     if part["start"] <= time.time():
         raise ValueError("That part of the day has already started.")
-    if any(b["airport"] == data["airport"] and b["start"] == part["start"] for b in STORE.bookings()):
-        raise ValueError("You already follow that slot.")
-    STORE.add_booking(data["airport"], part["start"], part["end"], data["rules"], limits, part["name"])
+    return {"airport": data["airport"], "start": part["start"], "end": part["end"], "rules_name": data["rules"],
+            "note": part["name"], "created": int(time.time())}
+
+
+def read_slots(slots):
+    """The slots a browser sent, checked. Any that make no sense are left out."""
+    if not isinstance(slots, list) or len(slots) > MAX_SLOTS:
+        raise ValueError(f"You can follow up to {MAX_SLOTS} slots.")
+    good, now = [], time.time()
+    for s in slots:
+        try:
+            start, end, created = (int(s[k]) for k in ("start", "end", "created"))
+            if s["airport"] in CONFIG["airports"] and 0 < end - start <= 24 * 3600 and abs(start - now) < 400 * 86400:
+                good.append({"id": f"{s['airport']} {start}", "airport": s["airport"], "start": start, "end": end, "created": created,
+                             "rules_name": s["rules_name"], "rules": CONFIG["rules"][s["rules_name"]], "note": str(s["note"])[:20]})
+        except (KeyError, TypeError, ValueError, OverflowError):
+            pass
+    return good
+
+
+saved, saving = {}, {}
+
+
+def remember(key, seconds, work):
+    """Work something out once for everybody who asks within a few seconds or minutes."""
+    with saving.setdefault(key, threading.Lock()):
+        if key not in saved or saved[key][0] < time.time():
+            saved[key] = (time.time() + seconds, json.dumps(work()).encode())
+        return saved[key][1]
 
 
 def scheduler():
@@ -69,12 +99,17 @@ def scheduler():
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30  # seconds for a slow or silent visitor
+
     def reply(self, body, status=200, kind="application/json"):
         body = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", f"{kind}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(body)
 
@@ -84,6 +119,19 @@ class Handler(BaseHTTPRequestHandler):
             return True
         self.reply({"error": "This address is not allowed. Add it to VFR_ADDRESS."}, 403)
         return False
+
+    def owner(self):
+        """Opened on the computer or server it runs on, not through a proxy: may update now and remove airports."""
+        return (self.headers.get("Host") or "").lower() in LOCAL and not any(
+            self.headers.get(h) for h in ("Cf-Connecting-Ip", "X-Forwarded-For", "Forwarded"))
+
+    def visitor(self):
+        """Tells visitors apart when limiting attempts. Behind Cloudflare it names the real address."""
+        try:
+            address = ipaddress.ip_address(self.headers.get("Cf-Connecting-Ip") or self.client_address[0])
+        except ValueError:
+            return "unknown"
+        return str(address if address.version == 4 else ipaddress.ip_network((address, 64), strict=False))
 
     def do_GET(self):
         if not self.allowed():
@@ -95,16 +143,19 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/state":
             self.reply({"airports": {k: {**a, "added": k not in PERMANENT} for k, a in CONFIG["airports"].items()}, "rules": CONFIG["rules"], "every": CONFIG["collect_every_hours"],
                         "last_collect": STORE.get_meta("last_collect"), "now": int(time.time()), "columns": CONFIG["forecast_columns"], "days_ahead": CONFIG["days_ahead"], "day_parts": CONFIG["day_parts"],
-                        "bookings": report.bookings_view(STORE, CONFIG, time.time())})
+                        "owner": self.owner(), "max_slots": MAX_SLOTS})
         elif url.path == "/api/days" and query.get("airport") in CONFIG["airports"] and query.get("rules") in CONFIG["rules"]:
             code, limits, now = query["airport"], CONFIG["rules"][query["rules"]], time.time()
-            self.reply({"days": report.airport_view(STORE, CONFIG, code, limits, now),
-                        "current": report.current_weather(STORE, code, limits, now)})
+            self.reply(remember((code, query["rules"]), 45, lambda: {
+                "days": report.airport_view(STORE, CONFIG, code, limits, now),
+                "current": report.current_weather(STORE, code, limits, now)}))
         elif url.path == "/api/question":
             self.reply(airports.ask())
-        elif url.path == "/api/analysis" and query.get("rules", "") in ("", *CONFIG["rules"]):
-            self.reply(report.analysis(STORE, CONFIG, time.time(), query.get("airport", ""), query.get("rules", ""),
-                                       query.get("only") == "bookings"))
+        elif url.path == "/api/analysis" and query.get("rules", "") in ("", *CONFIG["rules"]) \
+                and query.get("airport", "") in ("", *CONFIG["airports"]):
+            airport, limits = query.get("airport", ""), query.get("rules", "")
+            self.reply(remember(("analysis", airport, limits), 300,
+                                lambda: report.analysis(STORE, CONFIG, time.time(), airport, limits)))
         else:
             self.reply({"error": "Not found"}, 404)
 
@@ -114,23 +165,32 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Content-Type") != "application/json":
             return self.reply({"error": "Not allowed"}, 403)
         try:
-            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-            if self.path == "/api/bookings":
-                add_booking(data)
-                self.reply({})
-            elif self.path == "/api/bookings/delete":
-                STORE.run("DELETE FROM bookings WHERE id=?", int(data["id"]))
-                self.reply({})
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= length <= MAX_BODY:
+                return self.reply({"error": "That is too much data."}, 413)
+            data = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError("That request makes no sense.")
+            if self.path in ("/api/airports/delete", "/api/collect") and not self.owner():
+                self.reply({"error": "Only the owner can do that."}, 403)
+            elif self.path == "/api/slots/new":
+                self.reply(new_slot(data))
+            elif self.path == "/api/slots":
+                self.reply({"slots": report.bookings_view(STORE, CONFIG, read_slots(data.get("slots")), time.time())})
+            elif self.path == "/api/slots/analysis":
+                self.reply(report.analysis(STORE, CONFIG, time.time(), str(data.get("airport") or ""), bookings=read_slots(data.get("slots"))))
             elif self.path == "/api/airports":
                 try:
-                    self.reply({"code": airports.add(STORE, SOURCES, CONFIG, data)})
+                    self.reply({"code": airports.add(STORE, SOURCES, CONFIG, data, self.visitor())})
                 except ValueError as error:  # a used question comes back with a new one
                     self.reply({"error": str(error), "question": data.get("question") not in airports.questions and airports.ask()}, 400)
             elif self.path == "/api/airports/delete":
-                airports.remove(STORE, CONFIG, data["code"])
+                airports.remove(STORE, CONFIG, str(data["code"]))
                 self.reply({})
             elif self.path == "/api/collect":
-                self.reply({"errors": collect(STORE, SOURCES, CONFIG)})
+                errors = collect(STORE, SOURCES, CONFIG)
+                saved.clear()
+                self.reply({"errors": errors})
             else:
                 self.reply({"error": "Not found"}, 404)
         except (ValueError, KeyError, TypeError) as error:

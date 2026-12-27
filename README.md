@@ -29,11 +29,16 @@ With Docker and its Compose plugin, in this folder:
 
 It restarts with the server and keeps its data in the volume `weather`. To update: `git pull`, then the same command.
 
-**The app has no login**, so anyone who can reach it can add airports and change the slots you follow. By default only the server itself can reach it. Ways to open it:
+**The app has no login.** It treats two kinds of visitor differently:
+
+- **You**, when you open it at `localhost:8765`: you can also remove added airports and use *Update now*.
+- **Everyone else**, at an address in `VFR_ADDRESS`: they can look, follow slots and add airports after the pilot question. The slots someone follows are saved in their own browser, so nobody sees another person's. Attempts to add airports are limited per visitor, and `max_added_airports` in `config.json` limits the total.
+
+By default only the server itself can reach it. Ways to open it:
 
 - **Just you**, from your own computer: `ssh -L 8765:localhost:8765 your-server`, then http://localhost:8765. Nothing to change.
 - **Your home network**: in `.env` set `VFR_PUBLISH` to the server's address, such as `192.168.1.20`, and `VFR_ADDRESS` to `192.168.1.20:8765`. Docker opens the port past firewalls such as ufw.
-- **The internet**: use a reverse proxy with HTTPS and a password (Caddy, nginx or Traefik) in front of `127.0.0.1:8765`. It must pass on the original host name. Set `VFR_ADDRESS` to that name, such as `vfr.example.com`.
+- **The internet**: put a Cloudflare Tunnel or a reverse proxy with HTTPS (Caddy, nginx, Traefik) in front of `http://localhost:8765`, and set `VFR_ADDRESS` to the public name, such as `vfr.example.com`. The proxy must pass on that host name. Visitors are told apart by the `Cf-Connecting-Ip` header that Cloudflare sets; behind another proxy they share one limit unless it sets that header.
 
 To bring data you already have, put your `weather.db` in this folder on the server and run:
 
@@ -57,14 +62,14 @@ To load past data: `docker compose exec app python load_history.py`. Changes to 
 - `port`: the container setup expects 8765.
 - `airports`: the permanent airports, which the app cannot remove. `elev_m` is the airport elevation in metres.
 - `regions`: the countries whose airports can be added in the app, and the rule set each starts with.
-- `rules`: the VFR limits. Copy an entry to make stricter personal ones, including `max_wind_kt` and `max_gust_kt`. The early guess uses wind but not gusts. A followed slot keeps the limits it was made with.
+- `rules`: the VFR limits. Copy an entry to make stricter personal ones, including `max_wind_kt` and `max_gust_kt`. The early guess uses wind but not gusts. A followed slot uses the rule set it was made with.
 - `forecast_columns`: the days before that get a column. A forecast in between goes in the next column up, so 5 also covers 4.
 - `day_parts`: the hours of morning, midday and afternoon, in airport time. They are cut to daylight, including civil twilight.
 - `guess`: the thresholds behind the early guess. Forecasts are saved as they arrived, so a change here re-scores the past as well.
 
 ## Adding airports
 
-**+ Add airport** takes an ICAO code and a question for a pilot, with new numbers each time. It keeps out simple bots, not a determined one. Only airports in Europe, the USA and Australia with a control tower are accepted. The tower, listed by aviationweather.gov, stands for controlled airspace; some UK airfields have a tower outside it. Added airports are kept in `weather.db` and can be removed again once you follow no slots there. Their saved weather stays. A new airport starts with about 4 days of METARs and no past forecasts; `load_history.py` can fill those in.
+**+ Add airport** takes an ICAO code and a question for a pilot, with new numbers each time. It keeps out simple bots, not a determined one. Only airports in Europe, the USA and Australia with a control tower are accepted. The tower, listed by aviationweather.gov, stands for controlled airspace; some UK airfields have a tower outside it. Added airports are kept in `weather.db` and can be removed again when the app is opened at `localhost:8765`. Their saved weather stays. A new airport starts with about 4 days of METARs and no past forecasts; `load_history.py` can fill those in.
 
 ## How it decides
 

@@ -10,7 +10,9 @@ from . import collect
 
 QUESTION_LASTS = 15 * 60
 WRONG_ALLOWED = 5        # wrong answers in that time before adding is paused
-questions, wrong = {}, []
+TRIES_ALLOWED = 15       # the same for all attempts, as each one asks the weather source
+QUESTIONS_KEPT = 2000
+questions, wrong, tries = {}, {}, {}  # the last two by visitor
 
 
 def with_added(store, config):
@@ -38,33 +40,47 @@ def ask():
     now = time.time()
     for key in [k for k, (_, until) in list(questions.items()) if until < now]:
         questions.pop(key, None)
+    while len(questions) >= QUESTIONS_KEPT:
+        questions.pop(next(iter(questions)), None)
     text, answer = make_question()
     key = secrets.token_urlsafe(12)
     questions[key] = (answer, now + QUESTION_LASTS)
     return {"id": key, "text": text}
 
 
-def check_answer(key, answer):
-    """Each question can be answered once."""
+def limit(seen, visitor, allowed, message):
+    """Stop one visitor who has been here too often lately, without affecting the others."""
     now = time.time()
-    wrong[:] = [t for t in wrong if t > now - QUESTION_LASTS]
-    if len(wrong) >= WRONG_ALLOWED:
-        raise ValueError("Too many wrong answers. Try again in 15 minutes.")
+    for who in list(seen):
+        if not [t for t in seen.get(who, []) if t > now - QUESTION_LASTS]:
+            seen.pop(who, None)
+    recent = seen[visitor] = [t for t in seen.get(visitor, []) if t > now - QUESTION_LASTS]
+    if len(recent) >= allowed:
+        raise ValueError(message)
+    return recent
+
+
+def check_answer(key, answer, visitor=""):
+    """Each question can be answered once."""
+    mistakes = limit(wrong, visitor, WRONG_ALLOWED, "Too many wrong answers. Try again in 15 minutes.")
     right, until = questions.pop(str(key), (None, 0))
-    if until < now:
+    if until < time.time():
         raise ValueError("That question has expired. Here is a new one.")
     digits = re.sub(r"[^0-9]", "", str(answer))
     if not digits or len(digits) > 9 or int(digits) != right:
-        wrong.append(now)
+        mistakes.append(time.time())
         raise ValueError("That isn't the right answer. Here is a new question.")
 
 
-def look_up(sources, config, code):
-    """The airport's details, if it is in one of the regions and has a control tower."""
+def check_code(config, code):
     if not re.fullmatch("[A-Z]{4}", code):
         raise ValueError("Type the airport's four-letter ICAO code, such as ENGM or KJFK.")
     if code in config["airports"]:
         raise ValueError(f"{code} is already in the app.")
+
+
+def look_up(sources, config, code):
+    """The airport's details, if it is in one of the regions and has a control tower."""
     found = sources.airport(code)
     if not found:
         raise ValueError(f"The weather source doesn't know {code}. Check the code.")
@@ -77,14 +93,19 @@ def look_up(sources, config, code):
     return {"name": f"{town} {code}".strip(), "lat": found["lat"], "lon": found["lon"], "elev_m": round(found["elev"]), "rules": rules}
 
 
-def add(store, sources, config, data):
+def add(store, sources, config, data, visitor=""):
     code = str(data.get("code") or "").strip().upper()
     try:
+        check_code(config, code)
+        if len(store.get_meta("added_airports", {})) >= config["max_added_airports"]:
+            raise ValueError("The app is full: no more airports can be added for now.")
+        check_answer(data.get("question"), data.get("answer"), visitor)  # before anything is asked of the weather source
+        limit(tries, visitor, TRIES_ALLOWED, "Too many attempts. Try again in 15 minutes.").append(time.time())
         airport = look_up(sources, config, code)
-        check_answer(data.get("question"), data.get("answer"))
         airport["tz"] = sources.time_zone(airport)
         ZoneInfo(airport["tz"])
         with collect.lock:
+            check_code(config, code)  # someone else may just have added it
             if not collect.first_weather(store, sources, code, airport):
                 raise ValueError(f"{code} has sent no METARs in the last few days, so it can't be followed.")
             store.set_meta("added_airports", {**store.get_meta("added_airports", {}), code: airport})
@@ -100,7 +121,5 @@ def remove(store, config, code):
         added = store.get_meta("added_airports", {})
         if code not in added:
             raise ValueError("Only airports you added can be removed.")
-        if any(b["airport"] == code for b in store.bookings()):
-            raise ValueError("You follow slots there. Stop following those first.")
         store.set_meta("added_airports", {k: a for k, a in added.items() if k != code})
         config["airports"] = {k: a for k, a in config["airports"].items() if k != code}

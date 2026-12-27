@@ -77,7 +77,7 @@ th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 
 <header>
   <h1>VFR Forecast Follower</h1>
   <nav role="tablist"><button role="tab" data-tab="follow" aria-selected="true">Follow</button><button role="tab" data-tab="analysis" aria-selected="false">Analysis</button></nav>
-  <span class="soft small" id="updated"></span><button id="refresh">Update now</button>
+  <span class="soft small" id="updated"></span><button id="refresh" hidden>Update now</button>
 </header>
 <main>
   <p class="intro">Ever had to book a plane in advance and had to take a guess at the weather? This tool allows you to follow weather at an airport over different time horizons and see how your predictions go.</p>
@@ -157,6 +157,15 @@ async function api(path, data) {
   const out = await reply.json();
   if (!reply.ok) throw Object.assign(new Error(out.error || "Something went wrong."), { reply: out });
   return out;
+}
+// The slots you follow are remembered by this browser only.
+const slots = () => { try { const s = JSON.parse(localStorage.slots || "[]"); return Array.isArray(s) ? s : []; } catch { return []; } };
+const keepSlots = list => { localStorage.slots = JSON.stringify(list); };
+const slotId = s => `${s.airport} ${s.start}`;
+async function followSlot(data) {
+  if (slots().length >= state.max_slots) throw new Error(`You can follow up to ${state.max_slots} slots. Stop following one first.`);
+  const slot = await api("/api/slots/new", data);
+  keepSlots([...slots().filter(s => slotId(s) !== slotId(slot)), slot]);
 }
 const say = text => { $("message").textContent = text || ""; };
 
@@ -319,10 +328,10 @@ function bookingRow(b) {
 
 function draw() {
   const upcoming = state.bookings.filter(b => !b.verdict), done = state.bookings.filter(b => b.verdict).reverse();
-  $("bookings").innerHTML = (upcoming.length ? `<h2>Slots you follow</h2>${upcoming.map(bookingRow).join("")}` : "") + (done.length ? `<h2>Finished slots</h2>${done.map(bookingRow).join("")}` : "");
+  $("bookings").innerHTML = (upcoming.length ? `<h2>Slots you follow <span class="soft small">saved in this browser only</span></h2>${upcoming.map(bookingRow).join("")}` : "") + (done.length ? `<h2>Finished slots</h2>${done.map(bookingRow).join("")}` : "");
   const a = state.airports[code], r = state.rules[$("rules").value];
   document.querySelectorAll("#airports button").forEach(b => b.setAttribute("aria-pressed", b.dataset.code === code));
-  $("title").innerHTML = `${esc(a.name)}: next days <span class="soft small">${km(r.visibility_m)} km visibility, ${r.ceiling_ft.toLocaleString("en-GB")} ft ceiling</span>${a.added ? ` <button data-drop="${esc(code)}">Remove airport</button>` : ""}`;
+  $("title").innerHTML = `${esc(a.name)}: next days <span class="soft small">${km(r.visibility_m)} km visibility, ${r.ceiling_ft.toLocaleString("en-GB")} ft ceiling</span>${a.added && state.owner ? ` <button data-drop="${esc(code)}">Remove airport</button>` : ""}`;
   $("now").innerHTML = nowBox(current, a.tz);
   const hours = Object.values(state.day_parts); $("hours").textContent = `${hours[0][0]}–${hours.at(-1)[1]}`;
   const keep = [...document.querySelectorAll(".grid")].map(g => g.scrollLeft);
@@ -335,6 +344,8 @@ function draw() {
 async function load() {
   state = await api("/api/state");
   if (Object.keys(state.airports).join() !== listed) setup();
+  $("refresh").hidden = !state.owner;
+  state.bookings = slots().length ? (await api("/api/slots", { slots: slots() })).slots : [];
   ({ days, current } = await api(`/api/days?airport=${code}&rules=${$("rules").value}`));
   draw();
   const last = state.last_collect;
@@ -361,7 +372,7 @@ async function act(button, work) {
 }
 
 async function showAnalysis() {
-  const r = await api(`/api/analysis?airport=${$("where").value}&rules=${$("judge").value}&only=${$("only").value}`), c = r.counts;
+  const r = $("only").value ? await api("/api/slots/analysis", { airport: $("where").value, slots: slots() }) : await api(`/api/analysis?airport=${$("where").value}&rules=${$("judge").value}`), c = r.counts;
   $("judge").disabled = $("only").value === "bookings";
   if (!r.judged) { $("results").innerHTML = `<h2>Results</h2><div class="empty">Nothing finished yet. Results appear once a followed day has passed and its METARs are in.</div>`; return; }
   const unit = $("only").value ? "slots" : "days";
@@ -426,10 +437,10 @@ document.addEventListener("click", e => {
     if (!drop.dataset.sure) { drop.dataset.sure = 1; drop.textContent = "Remove this airport?"; return; }
     act(drop, () => api("/api/airports/delete", { code: drop.dataset.drop }));
   }
-  if (book) act(book, () => api("/api/bookings", { airport: code, rules: $("rules").value, date: book.dataset.date, part: book.dataset.book }));
+  if (book) act(book, () => followSlot({ airport: code, rules: $("rules").value, date: book.dataset.date, part: book.dataset.book }));
   if (remove) {
     if (!remove.dataset.sure) { remove.dataset.sure = 1; remove.textContent = "Stop following this slot?"; return; }
-    act(remove, () => api("/api/bookings/delete", { id: +remove.dataset.remove }));
+    act(remove, async () => keepSlots(slots().filter(s => slotId(s) !== remove.dataset.remove)));
   }
 });
 load().catch(problem);
