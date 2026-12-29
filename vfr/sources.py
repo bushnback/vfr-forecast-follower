@@ -1,6 +1,6 @@
 """The two weather sources: MET Norway (long range) and aviationweather.gov (TAF, METAR and airport details).
 
-Open-Meteo is asked once per added airport, for its time zone.
+Open-Meteo is asked for the time zone of an added airport. Past weather is in history.py.
 """
 import json
 import ssl

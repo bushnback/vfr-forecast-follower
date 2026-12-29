@@ -1,4 +1,6 @@
 """Run with: python -m unittest discover tests"""
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -9,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from vfr import airports, collect, report, rules  # noqa: E402
+from vfr import airports, collect, history, report, rules  # noqa: E402
 from vfr.store import Store  # noqa: E402
 
 CONFIG = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
@@ -439,6 +441,37 @@ class AirportTest(unittest.TestCase):
                 airports.remove(self.store, self.config, code)
         airports.remove(self.store, self.config, "ENGM")
         self.assertEqual(set(self.config["airports"]), {*CONFIG["airports"], "KJFK"})
+
+    def test_past_weather_loads_once_for_added_airports(self):
+        now, asked, broken = time.time(), [], [True]
+
+        def get(url, params):
+            asked.append(params.get("ids") or "forecast")
+            if broken[0]:
+                raise OSError("offline")
+            if url == history.RUNS:
+                start = datetime.fromisoformat(params["run"]).replace(tzinfo=timezone.utc).timestamp()
+                hours = [int(start) + i * H for i in range(264)]
+                return {"hourly": {"time": hours, **{f: [5] * 264 for f in params["hourly"].split(",")}}}
+            return [{**metar(), "icaoId": "ENGM"}] if url.endswith("metar") else []
+
+        real, history.get = history.get, get
+        self.addCleanup(setattr, history, "get", real)
+        load = lambda when: history.load_waiting(self.store, self.config, set(CONFIG["airports"]), when)
+        self.assertEqual(load(now), [])
+        self.add("ENGM")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(load(now), ["ENGM"])
+        self.assertEqual(load(now + 60), [])  # failed: not again straight away
+        broken[0] = False
+        self.assertEqual(load(now + 2 * H), ["ENGM"])
+        self.assertEqual(set(asked), {"ENGM", "forecast"})  # the other airports are left alone
+        found = self.store.rows("SELECT COUNT(*) AS n FROM forecasts WHERE airport='ENGM' AND source='History'")[0]["n"]
+        self.assertGreaterEqual(found, 38)
+        self.assertEqual(load(now + 99 * H), [])  # done
+        airports.remove(self.store, self.config, "ENGM")
+        self.add("ENGM")
+        self.assertEqual(history.waiting(self.store, self.config, set(CONFIG["airports"]), now + 99 * H), ["ENGM"])
 
     def test_refused(self):
         for code in ("RJTT", "EFSI", "EFHK", "ZZZZ", "JFK", "", "A&B="):  # abroad, no tower, there already, unknown, not a code

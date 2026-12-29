@@ -387,7 +387,7 @@ function bookingRow(b) {
 }
 
 function draw() {
-  const upcoming = state.bookings.filter(b => !b.verdict), done = state.bookings.filter(b => b.verdict).reverse();
+  const here = state.bookings.filter(b => b.airport === code), upcoming = here.filter(b => !b.verdict), done = here.filter(b => b.verdict).reverse();
   const typing = document.activeElement?.matches("[data-comment]") && document.activeElement;  // a refresh must not interrupt a comment
   $("bookings").innerHTML = (upcoming.length ? `<h2>Slots you follow <span class="soft small">saved in this browser only</span></h2>${upcoming.map(bookingRow).join("")}` : "") + (done.length ? `<h2>Finished slots</h2>${done.map(bookingRow).join("")}` : "");
   const again = typing && [...document.querySelectorAll("[data-comment]")].find(x => x.dataset.comment === typing.dataset.comment);
@@ -400,10 +400,11 @@ function draw() {
   const keep = [...document.querySelectorAll(".grid")].map(g => g.scrollLeft);
   $("days").innerHTML = grid(days.filter(d => d.offset >= 0));
   const past = days.filter(d => d.offset < 0).reverse();
-  $("past").innerHTML = past.length ? `<h2>Past days: forecasts and what happened</h2>${grid(past)}` : "";
+  $("past").innerHTML = past.length || a.loading ? `<h2>Past days: forecasts and what happened</h2>${a.loading ? `<p class="soft small">Loading about 4 weeks of past weather for ${esc(a.name)}. This takes a few minutes, and the days appear here by themselves.</p>` : ""}${past.length ? grid(past) : ""}` : "";
   document.querySelectorAll(".grid").forEach((g, i) => { g.scrollLeft = keep[i] ?? 0; });
 }
 
+let refreshed = 0;
 async function load() {
   state = await api("/api/state");
   if (Object.keys(state.airports).join() !== listed) setup();
@@ -424,6 +425,7 @@ async function load() {
   const at = t => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   $("updated").textContent = last ? `Updated: forecasts ${at(last.time)}${state.metars_until ? ` · METARs ${at(state.metars_until)}` : ""}` : "Collecting the first forecasts…";
   $("every").textContent = state.every; $("metar-every").textContent = state.metar_every;
+  refreshed = Date.now();
   say(last?.errors?.length ? "Some data could not be updated:\n" + last.errors.join("\n") : "");
 }
 
@@ -550,7 +552,13 @@ if (location.hash.startsWith("#visitors=")) {
 }
 if (PRIVATE.test(localStorage.visitors)) { $("visitors").href = localStorage.visitors; $("visitors").hidden = false; }
 load().catch(problem);
-setInterval(() => load().catch(() => say("The app is not running. Start it again to update.")), 60000);
+// Every 5 minutes, or every minute while past weather is loading. Not while the page is out of sight: then as soon as it is back.
+function refresh() {
+  const wait = state?.airports[code]?.loading ? 1 : 5;
+  if (!document.hidden && Date.now() - refreshed > wait * 60000 - 5000) load().catch(() => say("The app is not running. Start it again to update."));
+}
+setInterval(refresh, 60000);
+document.addEventListener("visibilitychange", refresh);
 </script>
 </body>
 </html>

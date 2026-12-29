@@ -122,4 +122,5 @@ def remove(store, config, code):
         if code not in added:
             raise ValueError("Only airports you added can be removed.")
         store.set_meta("added_airports", {k: a for k, a in added.items() if k != code})
+        store.set_meta("history", {k: h for k, h in store.get_meta("history", {}).items() if k != code})  # loads the gap if it returns
         config["airports"] = {k: a for k, a in config["airports"].items() if k != code}

@@ -17,7 +17,7 @@ from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 from urllib.parse import parse_qsl, urlparse
 
-from vfr import airports, report
+from vfr import airports, history, report
 from vfr.collect import collect, refresh_airport, refresh_metars
 from vfr.sources import Sources
 from vfr.store import DATABASE, Store
@@ -138,6 +138,22 @@ def scheduler():
         time.sleep(60)
 
 
+airport_added = threading.Event()
+
+
+def history_loader():
+    """Fill in the past weather of added airports, without holding up the regular updates."""
+    while True:
+        airport_added.clear()
+        try:
+            if history.load_waiting(STORE, CONFIG, PERMANENT, time.time()):
+                saved.clear()
+                continue  # another may have been added meanwhile
+        except Exception as error:
+            print(f"Past weather could not be loaded, trying again in 5 minutes: {error}")
+        airport_added.wait(300)
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 30  # seconds for a slow or silent visitor
 
@@ -193,7 +209,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(page, kind="text/html")
             self.log_visit(len(page))
         elif url.path == "/api/state":
-            self.reply({"airports": {k: {**a, "added": k not in PERMANENT} for k, a in CONFIG["airports"].items()}, "rules": CONFIG["rules"], "every": CONFIG["collect_every_hours"], "metar_every": CONFIG["metar_every_hours"],
+            loading = history.waiting(STORE, CONFIG, PERMANENT, time.time())
+            self.reply({"airports": {k: {**a, "added": k not in PERMANENT, "loading": k in loading} for k, a in CONFIG["airports"].items()}, "rules": CONFIG["rules"], "every": CONFIG["collect_every_hours"], "metar_every": CONFIG["metar_every_hours"],
                         "last_collect": STORE.get_meta("last_collect"), "metars_until": STORE.get_meta("metars_until"), "now": int(time.time()), "columns": CONFIG["forecast_columns"], "days_ahead": CONFIG["days_ahead"], "day_parts": CONFIG["day_parts"],
                         "owner": self.owner(), "max_slots": MAX_SLOTS})
         elif url.path == "/api/days" and query.get("airport") in CONFIG["airports"] and query.get("rules") in CONFIG["rules"]:
@@ -236,7 +253,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(report.analysis(STORE, CONFIG, time.time(), str(data.get("airport") or ""), bookings=read_slots(data.get("slots"))))
             elif self.path == "/api/airports":
                 try:
-                    self.reply({"code": airports.add(STORE, SOURCES, CONFIG, data, self.visitor())})
+                    code = airports.add(STORE, SOURCES, CONFIG, data, self.visitor())
+                    airport_added.set()
+                    self.reply({"code": code})
                 except ValueError as error:  # a used question comes back with a new one
                     self.reply({"error": str(error), "question": data.get("question") not in airports.questions and airports.ask()}, 400)
             elif self.path == "/api/airports/delete":
@@ -271,6 +290,7 @@ def main():
         return
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # lets a container stop at once
     threading.Thread(target=scheduler, daemon=True).start()
+    threading.Thread(target=history_loader, daemon=True).start()
     print(f"VFR Forecast Follower: {address}  (Ctrl+C to stop)")
     if "--no-browser" not in sys.argv:
         webbrowser.open(address)

@@ -90,7 +90,7 @@ To only restart the app, or to apply a changed `.env`, run the same command with
 
 ## Adding airports
 
-**+ Add airport** takes an ICAO code and a question for a pilot, with new numbers each time. It keeps out simple bots, not a determined one. Only airports in Europe, the USA and Australia with a control tower are accepted. The tower, listed by aviationweather.gov, stands for controlled airspace; some UK airfields have a tower outside it. Added airports are kept in `weather.db` and can be removed again when the app is opened at `localhost:8765`. Their saved weather stays. A new airport starts with about 4 days of METARs and no past forecasts; `load_history.py` can fill those in.
+**+ Add airport** takes an ICAO code and a question for a pilot, with new numbers each time. It keeps out simple bots, not a determined one. Only airports in Europe, the USA and Australia with a control tower are accepted. The tower, listed by aviationweather.gov, stands for controlled airspace; some UK airfields have a tower outside it. Added airports are kept in `weather.db` and can be removed again when the app is opened at `localhost:8765`. Their saved weather stays. A new airport starts with about 4 days of METARs. About 4 weeks of past forecasts, TAFs and METARs then load in the background, which takes a few minutes; if a source fails, the app tries again an hour later, up to 4 times in all.
 
 ## How it decides
 
@@ -106,7 +106,7 @@ Cloud heights are above the airfield. Terrain and route are not considered. This
 
 ## Past data
 
-`python3 load_history.py` fills in about 4 weeks of past forecasts, TAFs and METARs, once. Past forecasts come from Open-Meteo's archive of the same ECMWF model. The app itself only asks Open-Meteo for the time zone of an added airport. Run it on a new installation, after the app has collected at least once.
+Airports added in the app get theirs by themselves. For those in `config.json`, `python3 load_history.py` fills in about 4 weeks of past forecasts, TAFs and METARs, once. Past forecasts come from Open-Meteo's archive of the same ECMWF model. For its regular updates the app doesn't use Open-Meteo. Run it on a new installation, after the app has collected at least once.
 
 ## Code
 
