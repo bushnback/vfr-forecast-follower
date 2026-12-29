@@ -47,9 +47,9 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; g
 .booking:not(.open) .tile { width: 100%; padding-block: 7px 8px; padding-right: 160px; border-radius: 10px; }  /* the same columns as when open, where the button is on the right */
 .booking:not(.open) .tile > span { display: flex; flex-direction: column; align-items: start; } .tile .last { margin-top: auto; padding-top: 3px; } .tile .runs { display: none; } .tile .soft { white-space: nowrap; }
 @media (min-width: 1000px) { .slot:has(> :nth-child(4)) { grid-template-columns: .8fr 1.2fr 1fr 1fr; } }  /* room for the date beside its heading */
-.own { align-self: center; display: grid; gap: 10px; }
+.own { align-self: start; display: grid; gap: 10px; }
 @media (max-width: 720px) { .slot > :first-child { grid-column: 1 / -1; } .booking.open { display: block; } .booking:not(.open) .tile { padding-right: 15px; } .booking > [data-remove] { display: block; margin: 0 15px 14px auto; } }
-.own textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: calc(2lh + 16px); max-height: 160px; resize: vertical; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+.own textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: calc(3lh + 16px); max-height: 160px; resize: vertical; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 .part { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .part dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin: 0; font-size: 14px; } .part dd { margin: 0; text-align: right; }
@@ -381,7 +381,7 @@ function bookingRow(b) {
   }
   return `<div class="row booking open" data-slot="${esc(b.id)}"><div class="slot"><div class="cell own"><div><button class="tile" aria-expanded="true">${esc(a.name)}</button>${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}
       <div class="soft small">${b.note ? `${esc(b.note)} · ` : ""}${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC<br>${esc(b.rules_name)} limits: ${km(b.rules.visibility_m)} km visibility, ${feet(b.rules.ceiling_ft)} ceiling</div></div>
-      <textarea data-comment="${esc(b.id)}" rows="2" maxlength="500" placeholder="Add a comment" aria-label="Your comment">${esc(slots().find(s => slotId(s) === b.id)?.comment)}</textarea></div>
+      <textarea data-comment="${esc(b.id)}" rows="3" maxlength="500" placeholder="Add a comment" aria-label="Your comment">${esc(slots().find(s => slotId(s) === b.id)?.comment)}</textarea></div>
     ${forecast("When you started following", first)}${latest}${actual}</div>
     <button data-remove="${esc(b.id)}">Stop following</button></div>`;
 }
