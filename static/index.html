@@ -19,7 +19,7 @@ h1 { font-size: 22px; margin: 0; } h2 { font-size: 17px; margin: 28px 0 10px; }
 nav { display: flex; gap: 4px; margin-right: auto; }
 button, input, select { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--card); padding: 7px 11px; }
 button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
-button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 nav button { border-color: transparent; background: none; } nav button[aria-selected=true] { background: var(--card); border-color: var(--line); font-weight: 600; }
 .primary { background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #0d1a26); font-weight: 600; }
 .intro { max-width: 75ch; margin: 14px 0 0; color: var(--soft); }
@@ -33,14 +33,12 @@ label { display: grid; gap: 3px; font-size: 13px; color: var(--soft); } label > 
 dialog { width: min(460px, calc(100vw - 24px)); background: var(--card); color: var(--ink); border: 1px solid var(--accent); border-radius: 10px; padding: 18px; }
 dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; gap: 14px; } dialog h2, dialog p, dialog .msg { margin: 0; } dialog .buttons { display: flex; gap: 8px; justify-content: end; }
 .row { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
-.row summary { display: grid; grid-template-columns: 1.3fr 1.1fr repeat(3, 1fr); gap: 4px 12px; align-items: center; padding: 10px 15px; cursor: pointer; list-style: none; }
-.row summary::-webkit-details-marker { display: none; }
-.row.booking summary { grid-template-columns: 1.6fr 1fr 1fr 1.2fr; }
+.slot { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 14px 20px; padding: 12px 15px 14px; } .slot .figures { margin-bottom: 6px; } .slot ul { margin: 0; padding-left: 14px; font-size: 12px; }
+@media (max-width: 720px) { .slot > :first-child { grid-column: 1 / -1; } }
 .now { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 11px 15px; margin-bottom: 14px; } .now .line span:not(:last-child)::after { content: " · "; }
-.actual { border-left: 3px solid var(--accent); padding-left: 8px; } .figures { display: grid; margin-top: 5px; font-size: 13px; line-height: 1.4; } .row summary { align-items: start; }
+.actual { border-left: 3px solid var(--accent); padding-left: 8px; } .figures { display: grid; margin-top: 5px; font-size: 13px; line-height: 1.4; }
 .cell { min-width: 0; }
 .own { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: start; padding: 0 15px 11px; } .own textarea { flex: 1 1 220px; min-width: 0; box-sizing: border-box; field-sizing: content; min-height: 38px; max-height: 160px; resize: vertical; font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
-.row .body { border-top: 1px solid var(--line); padding: 14px 15px; }
 .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 .part { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .part dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin: 0; font-size: 14px; } .part dd { margin: 0; text-align: right; }
@@ -71,9 +69,6 @@ td.more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; 
 th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 13px; overflow-wrap: anywhere; }
 .empty { background: var(--card); border: 1px dashed var(--line); border-radius: 10px; padding: 18px; color: var(--soft); }
 .filters { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; } footer { padding-block: 30px; }
-@media (max-width: 720px) {
-  .row summary { grid-template-columns: repeat(3, 1fr); } .row summary > :first-child { grid-column: span 2; }
-  .row.booking summary { grid-template-columns: 1fr 1fr; } .row.booking summary > :first-child { grid-column: 1 / -1; } }
 </style>
 </head>
 <body>
@@ -183,7 +178,7 @@ const say = text => { $("message").textContent = text || ""; };
 const feet = v => `${v.toLocaleString("en-GB")} ft`;
 const sight = v => v === null ? "10 km+" : `${km(v)} km`;
 const line = (...items) => { const text = items.filter(Boolean).join(", "); return text && `<span>${text}</span>`; };
-const span = (values, unit, mark = "") => { const lo = Math.min(...values), hi = Math.max(...values); return mark + (lo === hi ? lo.toLocaleString("en-GB") : `${lo.toLocaleString("en-GB")}${lo < 0 ? " to " : "–"}${hi.toLocaleString("en-GB")}`) + unit; };
+const span = (values, unit, mark = "") => { const lo = Math.min(...values) + 0, hi = Math.max(...values) + 0; return mark + (lo === hi ? lo.toLocaleString("en-GB") : `${lo.toLocaleString("en-GB")}${lo < 0 ? " to " : "–"}${hi.toLocaleString("en-GB")}`) + unit; };
 const warmth = (temp, dew) => (temp ? line(`Temp ${span(temp, " °C")}`) : "") + (dew ? line(`Dew point ${span(dew, " °C")}`) : "");
 // Several METARs together: the worst of them, and the figures say so.
 const worst = r => line(r.ceiling_ft === null ? "No ceiling" : `Lowest ceiling ${feet(r.ceiling_ft)}`) + line(r.visibility_m === null ? "Visibility 10 km+" : `Lowest visibility ${sight(r.visibility_m)}`) +
@@ -223,10 +218,9 @@ function nowBox(c, zone) {
 
 // A booking on a part without a forecast of its own only has the call for the whole day, and says so.
 const partCall = f => (f.whole_day ? `<div class="small">Whole day:</div>` : "") + callPill(f) + because(f);
+const trendText = t => ({ improving: "Better than the forecast before", worsening: "Worse than the forecast before", "first forecast": "First forecast" })[t] ||
+  t.replace("steady for", "Same answer in the last");
 function why(p, zone) {
-  if (p.verdict) {
-    return (p.latest ? `<div class="small">Last forecast: ${CALLS[p.latest.call][0].replace("L", "l").replace("U", "u")}.</div>` : "");
-  }
   const f = p.latest;
   if (!f) return "";
   if (f.source === "TAF") return `<div class="small">TAF main forecast ${f.broken.length ? `is below limits: ${esc(f.broken.join(", "))}` : "meets the limits"}.</div>` +
@@ -235,7 +229,7 @@ function why(p, zone) {
   const signal = (k, range) => { const x = f.signals[k]; return `<dt>${NAMES[k][0]}</dt><dd${x.state === "bad" ? ` class="badt"` : ""}>${range ? span(range, NAMES[k][1]) : number(x.value) + NAMES[k][1]}</dd>`; };
   if (f.whole_day) return "";
   return `<dl>${signal("low_cloud", f.low_cloud)}${row("Visibility", "Not forecast", ` class="soft"`)}${signal("wind", f.wind)}${row("Temperature", span(f.temp, " °C"))}${row("Dew point", span(f.dew, " °C"))}${signal("mist")}${signal("rain")}${f.damp ? row(DAMP, DAMP_RISK) : signal("cloud_base", f.base)}</dl>
-    <div class="soft small">${p.trend[0].toUpperCase() + p.trend.slice(1)}</div>`;
+    <div class="soft small">${trendText(p.trend)}</div>`;
 }
 
 const partName = (p, zone, noHours) => `<div><b>${esc(p.name)}</b>${noHours ? "" : ` <span class="soft small">${clock(p.start, zone)}–${clock(p.end, zone)}</span>`}</div>`;
@@ -244,7 +238,7 @@ const partName = (p, zone, noHours) => `<div><b>${esc(p.name)}</b>${noHours ? ""
 function partCard(p, zone, date) {
   const booked = state.bookings.some(b => b.airport === code && b.start < p.end && b.end > p.start) ? `<div class="small"><b>Following</b></div>` : "";
   if (p.start <= state.now) return `<div class="part">${partName(p, zone)}${none("Already started. See the actual weather.")}${booked}</div>`;
-  return `<div class="part">${partName(p, zone)}<div>${p.latest && !p.latest.whole_day ? callPill(p.latest) + because(p.latest) : none(`No ${esc(p.name.toLowerCase())} forecast yet.`)}</div>${why({ ...p, verdict: null }, zone)}${
+  return `<div class="part">${partName(p, zone)}<div>${p.latest && !p.latest.whole_day ? callPill(p.latest) + because(p.latest) : none(`No ${esc(p.name.toLowerCase())} forecast yet.`)}</div>${why(p, zone)}${
     booked || `<button data-book="${esc(p.name)}" data-date="${date}">Follow ${esc(p.name.toLowerCase())}</button>`}</div>`;
 }
 
@@ -325,15 +319,21 @@ function showZoom(cell, pin) {
 function hideZoom() { $("zoom").hidden = true; $("zoom").classList.remove("pinned"); zoomed?.classList.remove("pinned"); zoomed = null; }
 const pinned = () => $("zoom").classList.contains("pinned");
 
+// A followed slot: each forecast's own figures above the call made from them, then what really happened.
 function bookingRow(b) {
-  const a = state.airports[b.airport] || { name: b.airport, tz: "UTC" }, key = `booking ${b.id}`, v = b.verdict, now = b.latest;
-  const status = v ? (v.total ? vfrPills(b.vfr, a.tz, true) : pill(VERDICTS.no_data)) : b.end < state.now ? none("Waiting for METARs") : now ? partCall(now) : none("No forecast yet");
-  return `<div class="row booking"><details data-key="${key}" ${open.has(key) ? "open" : ""}><summary><span class="cell"><b>${esc(a.name)}</b> ${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}<br><span class="soft small">${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC · ${esc(b.rules_name)}${b.note ? ` · ${esc(b.note)}` : ""}</span></span>
-    <span class="cell"><span class="soft small">When you started</span><br>${b.when_booked ? partCall(b.when_booked) : none("No forecast")}</span>
-    <span class="cell"><span class="soft small">${v ? "Result" : "Now"}</span><br>${status}</span>
-    <span class="cell soft small">${v ? `${v.good} of ${v.total} METARs met the limits` : now ? `${now.source === "TAF" ? "From TAF" : "Long-range forecast"}<br>${b.trend}` : ""}</span></summary>
-    <div class="body">${why({ ...b, start: b.start }, a.tz)}${now?.raw && !v ? `<p><code>${esc(now.raw)}</code></p>` : ""}
-    <p class="soft small">Limits: ${km(b.rules.visibility_m)} km visibility, ${b.rules.ceiling_ft.toLocaleString("en-GB")} ft ceiling.</p></div></details>
+  const a = state.airports[b.airport] || { name: b.airport, tz: "UTC" }, v = b.verdict, first = b.when_booked, now = b.latest;
+  const column = (title, sub, content) => `<div class="cell"><b>${title}</b><div class="soft small">${sub}</div>${content}</div>`;
+  const forecast = (title, f, extra = "") => !f ? column(title, "", none("No forecast yet")) :
+    column(title, `${f.source === "TAF" ? "TAF" : "Long-range"}, issued ${dayName(f.issued, a.tz)}, ${clock(f.issued, a.tz)}`,
+      `${f.whole_day ? "" : `<span class="figures">${forecastFigures([f])}</span>`}${partCall(f)}${f.source === "TAF" ? why({ latest: f }, a.tz) : ""}${extra}`);
+  const same = first && now && first.taken === now.taken;
+  const title = b.end < state.now ? "Last forecast" : "Latest forecast";
+  const latest = same ? column(title, "", none(b.end < state.now ? "The same one" : "Nothing newer yet")) : forecast(title, now, now ? `<div class="soft small">${trendText(b.trend)}</div>` : "");
+  const actual = v?.total ? column("Actual weather", `${v.good} of ${v.total} METARs met the limits`, `<span class="figures">${v.total > 1 ? worst(v) : measured(v)}</span>${vfrPills(b.vfr, a.tz, true)}`) :
+    v ? column("Actual weather", "", pill(VERDICTS.no_data)) : b.end < state.now ? column("Actual weather", "", none("Waiting for METARs")) : "";
+  return `<div class="row booking"><div class="slot"><div class="cell"><b>${esc(a.name)}</b><br>${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}
+      <div class="soft small">${b.note ? `${esc(b.note)} · ` : ""}${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC<br>${esc(b.rules_name)} limits: ${km(b.rules.visibility_m)} km visibility, ${feet(b.rules.ceiling_ft)} ceiling</div></div>
+    ${forecast("When you started following", first)}${latest}${actual}</div>
     <div class="own"><textarea data-comment="${esc(b.id)}" rows="1" maxlength="500" placeholder="Add a comment" aria-label="Your comment">${esc(slots().find(s => slotId(s) === b.id)?.comment)}</textarea><button data-remove="${esc(b.id)}">Stop following</button></div></div>`;
 }
 
@@ -443,7 +443,6 @@ document.addEventListener("click", e => {
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("zoom").hidden) { const back = zoomed; hideZoom(); back?.focus({ preventScroll: true }); }
   if (e.key === "Enter" && e.target.matches?.("[data-zoom]")) { e.preventDefault(); showZoom(e.target, true); } });
 addEventListener("scroll", () => { if (!$("zoom").hidden) hideZoom(); }, { passive: true });
-document.addEventListener("toggle", e => { const key = e.target.dataset?.key; if (key) e.target.open ? open.add(key) : open.delete(key); }, true);
 // A click outside the options for following a slot closes them. It runs before the other click handlers, and leaves the rest of
 // the page as it is, so whatever was clicked still works.
 document.addEventListener("click", e => {
