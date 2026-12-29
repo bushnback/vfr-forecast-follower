@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlparse
 
 from vfr import airports, report
-from vfr.collect import collect, refresh_metars
+from vfr.collect import collect, refresh_airport, refresh_metars
 from vfr.sources import Sources
 from vfr.store import DATABASE, Store
 
@@ -84,9 +84,20 @@ saved, saving = {}, {}
 def remember(key, seconds, work):
     """Work something out once for everybody who asks within a few seconds or minutes."""
     with saving.setdefault(key, threading.Lock()):
-        if key not in saved or saved[key][0] < time.time():
-            saved[key] = (time.time() + seconds, json.dumps(work()).encode())
-        return saved[key][1]
+        kept = saved.get(key)  # airport_now may remove it at any moment
+        if not kept or kept[0] < time.time():
+            kept = saved[key] = (time.time() + seconds, json.dumps(work()).encode())
+        return kept[1]
+
+
+def airport_now(code, limits):
+    """The newest METAR and TAF, fetched because someone is looking."""
+    now = time.time()
+    new = refresh_airport(STORE, SOURCES, code, now)
+    if new:  # the table of days has to be worked out again
+        for key in [k for k in list(saved) if k[0] == code]:
+            saved.pop(key, None)
+    return {"new": new, "current": report.current_weather(STORE, code, limits, now), "taf": report.current_taf(STORE, code, now)}
 
 
 updating, last_update = threading.Lock(), 0
@@ -189,7 +200,10 @@ class Handler(BaseHTTPRequestHandler):
             code, limits, now = query["airport"], CONFIG["rules"][query["rules"]], time.time()
             self.reply(remember((code, query["rules"]), 45, lambda: {
                 "days": report.airport_view(STORE, CONFIG, code, limits, now),
-                "current": report.current_weather(STORE, code, limits, now)}))
+                "current": report.current_weather(STORE, code, limits, now), "taf": report.current_taf(STORE, code, now)}))
+        elif url.path == "/api/now" and query.get("airport") in CONFIG["airports"] and query.get("rules") in CONFIG["rules"]:
+            code, limits = query["airport"], CONFIG["rules"][query["rules"]]
+            self.reply(remember(("now", code, query["rules"]), 60, lambda: airport_now(code, limits)))
         elif url.path == "/api/question":
             self.reply(airports.ask())
         elif url.path == "/api/analysis" and query.get("rules", "") in ("", *CONFIG["rules"]) \

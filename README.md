@@ -14,7 +14,7 @@ Python 3.10 or later on Linux, Mac or Windows. There is nothing to install on Li
 
 On Windows use `python app.py`, after running `pip install -r requirements.txt` once. Then open http://localhost:8765. Add `--no-browser` to stop it opening a browser.
 
-The app collects forecasts every 6 hours and METARs every 12 hours **while it is running**, and at start-up if it missed a round. *Update now* fetches both at once, at most every 20 minutes. Forecasts missed while it is off cannot be recovered. METARs can, for about 29 days.
+The app collects forecasts every 6 hours and METARs every 12 hours **while it is running**, and at start-up if it missed a round. *Update now* fetches both at once, at most every 20 minutes. Opening an airport also fetches its newest METAR and TAF, at most every 5 minutes. Forecasts missed while it is off cannot be recovered. METARs can, for about 29 days.
 
 To collect without leaving it open, schedule `python3 app.py collect`, for example with cron:
 

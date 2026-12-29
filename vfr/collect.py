@@ -8,6 +8,7 @@ from . import rules
 HOUR = 3600
 METARS_KEPT_DAYS = 29   # aviationweather.gov keeps about 30 days
 CHUNK_HOURS = 96        # stays below its limit of 400 reports per reply
+LOOKING_CACHE = 5 * 60  # an airport that someone is looking at is asked for this often at most
 lock = threading.Lock()
 
 
@@ -47,6 +48,31 @@ def save_forecasts(store, sources, airports, now):
     except Exception as error:
         errors.append(f"TAF: {error}")
     return errors
+
+
+def refresh_airport(store, sources, code, now):
+    """The newest METAR and TAF for an airport that someone is looking at. True if there was anything new.
+
+    METARs are fetched back to the last scheduled round, so that none are missing in between.
+    A source that does not answer is skipped: the scheduled round fetches the same later.
+    """
+    def newest():
+        return store.rows("SELECT (SELECT MAX(obs_time) FROM metars WHERE airport=?) AS metar,"
+                          " (SELECT MAX(id) FROM forecasts WHERE airport=? AND source='TAF') AS taf", code, code)
+    before = newest()
+    hours = math.ceil((now - (store.get_meta("metars_until") or now - 3 * HOUR)) / HOUR) + 2
+    try:
+        if hours <= CHUNK_HOURS:
+            store.add_metars(sources.metars([code], hours, cache=LOOKING_CACHE))
+    except Exception:
+        pass
+    try:
+        taf = sources.tafs([code], cache=LOOKING_CACHE).get(code)
+        if taf:
+            store.add_forecast(code, "TAF", taf["rawTAF"], now, taf)
+    except Exception:
+        pass
+    return newest() != before
 
 
 def first_weather(store, sources, code, airport):

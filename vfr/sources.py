@@ -81,12 +81,12 @@ class Sources:
         query = urllib.parse.urlencode({"latitude": airport["lat"], "longitude": airport["lon"], "timezone": "auto", "forecast_days": 1})
         return self._get(f"{TIME_ZONES}?{query}", 24 * 3600, TRUSTED)["timezone"]
 
-    def tafs(self, stations):
+    def tafs(self, stations, cache=AVIATION_CACHE_SECONDS):
         query = urllib.parse.urlencode({"ids": ",".join(sorted(stations)), "format": "json"}, safe=",")
-        return {t["icaoId"]: t for t in self._get(f"{AVIATION}taf?{query}", AVIATION_CACHE_SECONDS)}
+        return {t["icaoId"]: t for t in self._get(f"{AVIATION}taf?{query}", cache)}
 
-    def metars(self, stations, hours, until=None):
+    def metars(self, stations, hours, until=None, cache=AVIATION_CACHE_SECONDS):
         query = {"ids": ",".join(sorted(stations)), "format": "json", "hours": hours}
         if until:
             query["date"] = datetime.fromtimestamp(until, timezone.utc).strftime("%Y%m%d_%H%M")
-        return self._get(f"{AVIATION}metar?{urllib.parse.urlencode(query, safe=',')}", AVIATION_CACHE_SECONDS)
+        return self._get(f"{AVIATION}metar?{urllib.parse.urlencode(query, safe=',')}", cache)

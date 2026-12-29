@@ -95,7 +95,7 @@ th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 
     <div id="now"></div>
     <h2>Next days: forecasts</h2>
     <div id="days"></div>
-    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span>, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times are in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. For the newest, press Update now at the top.</p>
+    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span>, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times are in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. The newest METAR and TAF are fetched when you open an airport. For the newest long-range forecasts, press Update now at the top.</p>
     <div id="past"></div>
   </section>
   <section id="analysis" hidden>
@@ -157,7 +157,7 @@ function vfrPills(v, zone, part) {
     `<div class="runs">${v.periods.map(([a, b, good]) => `<div class="run ${good ? "good" : "bad"}">${clock(a, zone)}–${clock(b, zone)} ${good ? "VFR" : "Not VFR"}</div>`).join("")}</div>`;
 }
 const none = text => `<span class="soft small">${text}</span>`;
-let zoomed = null, listed, question, state, code, current, days = [], open = new Set(), openSlot = null;
+let zoomed = null, listed, question, state, code, current, taf, days = [], open = new Set(), openSlot = null;
 
 const when = (t, zone, opts) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, ...opts }).format(t * 1000);
 const dayName = (t, z) => when(t, z, { weekday: "short", day: "numeric", month: "short" });
@@ -218,6 +218,12 @@ function forecastFigures(list) {
   return text;
 }
 
+function tafBox(f, zone) {
+  if (!f) return `<div class="now soft">No current TAF.</div>`;
+  const time = t => `${dayName(t, zone)}, ${clock(t, zone)}`;
+  return `<div class="now"><b>Forecast for the airport</b> <span class="line">Valid ${time(f.from)} to ${time(f.to)}</span> <span class="soft small">${f.issued ? `· TAF issued ${time(f.issued)}` : "· TAF"}</span><br>
+    <code>${esc(f.raw).replace(/\s+(PROB\d\d(?: (?:TEMPO|INTER))?|BECMG|TEMPO|INTER|FM\d{6})\b/g, "<br>$1")}</code></div>`;
+}
 function nowBox(c, zone) {
   if (!c?.total) return `<div class="now soft">No recent METAR.</div>`;
   const r = c.reports[0], age = Math.max(0, Math.round((state.now - r.time) / 60));
@@ -370,7 +376,7 @@ function draw() {
   const a = state.airports[code], r = state.rules[$("rules").value];
   document.querySelectorAll("#airports button").forEach(b => b.setAttribute("aria-pressed", b.dataset.code === code));
   $("title").innerHTML = `${esc(a.name)} now <span class="soft small">${km(r.visibility_m)} km visibility, ${r.ceiling_ft.toLocaleString("en-GB")} ft ceiling</span>${a.added && state.owner ? ` <button data-drop="${esc(code)}">Remove airport</button>` : ""}`;
-  $("now").innerHTML = nowBox(current, a.tz);
+  $("now").innerHTML = nowBox(current, a.tz) + tafBox(taf, a.tz);
   const hours = Object.values(state.day_parts); $("hours").textContent = `${hours[0][0]}–${hours.at(-1)[1]}`;
   const keep = [...document.querySelectorAll(".grid")].map(g => g.scrollLeft);
   $("days").innerHTML = grid(days.filter(d => d.offset >= 0));
@@ -383,8 +389,18 @@ async function load() {
   state = await api("/api/state");
   if (Object.keys(state.airports).join() !== listed) setup();
   state.bookings = slots().length ? (await api("/api/slots", { slots: sentSlots() })).slots : [];
-  ({ days, current } = await api(`/api/days?airport=${code}&rules=${$("rules").value}`));
+  const looking = `airport=${code}&rules=${$("rules").value}`, same = () => looking === `airport=${code}&rules=${$("rules").value}`;
+  ({ days, current, taf } = await api(`/api/days?${looking}`));
   draw();
+  // Then ask for the newest METAR and TAF, without holding up the page.
+  api(`/api/now?${looking}`).then(async now => {
+    if (!same()) return;
+    const fresh = now.new ? await api(`/api/days?${looking}`) : {};
+    if (!same()) return;
+    if (fresh.days) days = fresh.days;
+    ({ current, taf } = now);
+    draw();
+  }).catch(() => {});  // what is saved stays on the page
   const last = state.last_collect;
   const at = t => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   $("updated").textContent = last ? `Updated: forecasts ${at(last.time)}${state.metars_until ? ` · METARs ${at(state.metars_until)}` : ""}` : "Collecting the first forecasts…";
