@@ -341,7 +341,8 @@ function bookingRow(b) {
       `${f.whole_day ? "" : `<span class="figures">${forecastFigures([f])}</span>`}${partCall(f)}${f.source === "TAF" ? why({ latest: f }, a.tz) : ""}${extra}`);
   const same = first && now && first.taken === now.taken;
   const title = b.end < state.now ? "Last forecast" : "Latest forecast";
-  const latest = same ? column(title, "", none(b.end < state.now ? "The same one" : "Nothing newer yet")) : forecast(title, now, now ? `<div class="soft small">${trendText(b.trend)}</div>` : "");
+  const nothingNewer = b.end < state.now ? "The same one" : "Nothing newer yet";
+  const latest = same ? column(title, "", none(nothingNewer)) : forecast(title, now, now ? `<div class="soft small">${trendText(b.trend)}</div>` : "");
   const actual = v?.total ? column("Actual weather", `${v.good} of ${v.total} METARs met the limits`, `<span class="figures">${v.total > 1 ? worst(v) : measured(v)}</span>${vfrPills(b.vfr, a.tz, true)}`) :
     v ? column("Actual weather", "", pill(VERDICTS.no_data)) : b.end < state.now ? column("Actual weather", "", none("Waiting for METARs")) : "";
   if (b.id !== openSlot) {  // closed: only the calls, in the same columns
@@ -349,7 +350,7 @@ function bookingRow(b) {
     const said = f => f ? (f.whole_day ? `<span class="small">Whole day:</span> ` : "") + callPill(f) : none("No forecast yet");
     const result = v ? (v.total ? vfrPills(b.vfr, a.tz, true) : pill(VERDICTS.no_data)) : b.end < state.now ? none("Waiting for METARs") : "";
     return `<div class="row booking" data-slot="${esc(b.id)}"><button class="tile slot" aria-expanded="false"><span><b>${esc(a.name)}</b><span>${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}</span></span>
-      ${short("When you started following", `${dayName(first?.issued ?? b.created, a.tz)}, ${clock(first?.issued ?? b.created, a.tz)}`, said(first))}${short(title, "", said(now))}${result && short("Actual weather", "", result)}</button></div>`;
+      ${short("When you started following", `${dayName(first?.issued ?? b.created, a.tz)}, ${clock(first?.issued ?? b.created, a.tz)}`, said(first))}${same ? short(title, nothingNewer, "") : short(title, "", said(now))}${result && short("Actual weather", "", result)}</button></div>`;
   }
   return `<div class="row booking open" data-slot="${esc(b.id)}"><div class="slot"><div class="cell own"><div><button class="tile" aria-expanded="true">${esc(a.name)}</button>${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}
       <div class="soft small">${b.note ? `${esc(b.note)} · ` : ""}${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC<br>${esc(b.rules_name)} limits: ${km(b.rules.visibility_m)} km visibility, ${feet(b.rules.ceiling_ft)} ceiling</div></div>
