@@ -106,7 +106,7 @@ th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 
   </section>
 </main>
 <footer class="soft small">Forecasts: based on data from <a href="https://api.met.no/">MET Norway</a> (CC BY 4.0); loaded history from <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). TAF and METAR: <a href="https://aviationweather.gov/">aviationweather.gov</a>.
-A planning aid only. It judges the airport, not your route or nearby terrain. Get an official briefing before you fly.</footer>
+A planning aid only. It judges the airport, not your route or nearby terrain. Get an official briefing before you fly. <a id="visitors" class="soft" target="_blank" rel="noopener" hidden>Visitors</a></footer>
 <dialog id="adding" aria-labelledby="adding-title"><form>
   <h2 id="adding-title">Add an airport</h2>
   <p class="small">This tool only works with major airports in controlled airspace.</p>
@@ -493,6 +493,15 @@ document.addEventListener("input", e => {  // saved while typing
   const id = e.target.dataset?.comment;
   if (id) keepSlots(slots().map(s => slotId(s) === id ? { ...s, comment: e.target.value } : s));
 });
+// The owner's private visitor page opens the app once with #visitors=its address. Only that browser then shows a link to it.
+// Only a plain name on a private network is accepted, so nobody can plant a link to a website here.
+const PRIVATE = /^http:\/\/[a-z0-9-]+(\.[a-z0-9-]+\.ts\.net)?:\d+$/;
+if (location.hash.startsWith("#visitors=")) {
+  const page = decodeURIComponent(location.hash.slice(10));
+  if (PRIVATE.test(page)) localStorage.visitors = page;
+  history.replaceState(null, "", location.pathname);
+}
+if (PRIVATE.test(localStorage.visitors)) { $("visitors").href = localStorage.visitors; $("visitors").hidden = false; }
 load().catch(problem);
 setInterval(() => load().catch(() => say("The app is not running. Start it again to update.")), 60000);
 </script>
