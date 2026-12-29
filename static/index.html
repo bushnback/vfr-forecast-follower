@@ -447,7 +447,7 @@ document.addEventListener("toggle", e => { const key = e.target.dataset?.key; if
 // A click outside the options for following a slot closes them. It runs before the other click handlers, and leaves the rest of
 // the page as it is, so whatever was clicked still works.
 document.addEventListener("click", e => {
-  if (e.target.closest(".detail")) return;
+  if (e.target.closest(".detail .inside")) return;
   const own = e.target.closest("[data-open]");  // this button opens and closes its own options
   document.querySelectorAll('[data-open][aria-expanded="true"]').forEach(b => {
     if (b === own) return;
