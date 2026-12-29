@@ -93,6 +93,7 @@ th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 
     <div id="bookings"></div>
     <h2 id="title"></h2>
     <div id="now"></div>
+    <h2>Next days: forecasts</h2>
     <div id="days"></div>
     <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span>, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times are in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. For the newest, press Update now at the top.</p>
     <div id="past"></div>
@@ -368,7 +369,7 @@ function draw() {
   if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(typing.selectionStart, typing.selectionEnd); }
   const a = state.airports[code], r = state.rules[$("rules").value];
   document.querySelectorAll("#airports button").forEach(b => b.setAttribute("aria-pressed", b.dataset.code === code));
-  $("title").innerHTML = `${esc(a.name)}: next days <span class="soft small">${km(r.visibility_m)} km visibility, ${r.ceiling_ft.toLocaleString("en-GB")} ft ceiling</span>${a.added && state.owner ? ` <button data-drop="${esc(code)}">Remove airport</button>` : ""}`;
+  $("title").innerHTML = `${esc(a.name)}: METAR <span class="soft small">${km(r.visibility_m)} km visibility, ${r.ceiling_ft.toLocaleString("en-GB")} ft ceiling</span>${a.added && state.owner ? ` <button data-drop="${esc(code)}">Remove airport</button>` : ""}`;
   $("now").innerHTML = nowBox(current, a.tz);
   const hours = Object.values(state.day_parts); $("hours").textContent = `${hours[0][0]}–${hours.at(-1)[1]}`;
   const keep = [...document.querySelectorAll(".grid")].map(g => g.scrollLeft);
