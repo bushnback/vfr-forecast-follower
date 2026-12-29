@@ -220,7 +220,7 @@ class Handler(BaseHTTPRequestHandler):
             loading = history.waiting(STORE, CONFIG, PERMANENT, time.time())
             self.reply({"airports": {k: {**a, "added": k not in PERMANENT, "loading": k in loading} for k, a in CONFIG["airports"].items()}, "rules": CONFIG["rules"], "every": CONFIG["collect_every_hours"], "metar_every": CONFIG["metar_every_hours"],
                         "last_collect": STORE.get_meta("last_collect"), "metars_until": STORE.get_meta("metars_until"), "now": int(time.time()), "columns": CONFIG["forecast_columns"], "days_ahead": CONFIG["days_ahead"], "day_parts": CONFIG["day_parts"],
-                        "owner": self.owner(), "max_slots": MAX_SLOTS})
+                        "owner": self.owner(), "max_slots": MAX_SLOTS, "stats": bool(STORE.get_meta("stats_page"))})
         elif url.path == "/api/days" and query.get("airport") in CONFIG["airports"] and query.get("rules") in CONFIG["rules"]:
             code, limits, now = query["airport"], CONFIG["rules"][query["rules"]], time.time()
             self.reply(remember((code, query["rules"]), 45, lambda: {
@@ -230,6 +230,12 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/now" and query.get("airport") in CONFIG["airports"] and query.get("rules") in CONFIG["rules"]:
             code, limits = query["airport"], CONFIG["rules"][query["rules"]]
             self.reply(remember(("now", code, query["rules"]), 60, lambda: airport_now(code, limits)))
+        elif url.path == "/stats" and STORE.get_meta("stats_page"):  # the owner's own page about the visits, on a private address
+            self.send_response(302)
+            self.send_header("Location", STORE.get_meta("stats_page"))
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
         elif url.path == "/api/question":
             self.reply(airports.ask())
         elif url.path == "/api/analysis" and query.get("rules", "") in ("", *CONFIG["rules"]) \
