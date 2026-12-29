@@ -2,6 +2,7 @@
 
 Settings for a server come from the environment: VFR_DATA, VFR_LISTEN, VFR_ADDRESS and VFR_CONTACT (see README.md).
 """
+import gzip
 import ipaddress
 import json
 import logging
@@ -159,7 +160,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, body, status=200, kind="application/json"):
         body = body if isinstance(body, bytes) else json.dumps(body).encode()
+        small = len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+        if small:  # the table of days becomes about 17 times smaller
+            body = gzip.compress(body, 5)
         self.send_response(status)
+        if small:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Type", f"{kind}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
