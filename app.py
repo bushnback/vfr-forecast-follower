@@ -4,6 +4,7 @@ Settings for a server come from the environment: VFR_DATA, VFR_LISTEN, VFR_ADDRE
 """
 import ipaddress
 import json
+import logging
 import os
 import signal
 import sys
@@ -12,6 +13,7 @@ import time
 import webbrowser
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 from urllib.parse import parse_qsl, urlparse
 
@@ -32,6 +34,12 @@ HOSTS = LOCAL | {h.strip().lower() for h in os.environ.get("VFR_ADDRESS", "").sp
 MAX_SLOTS = 30
 MAX_BODY = 20_000
 UPDATE_WAIT = 20 * 60  # "Update now" is for everyone, but not more often than this. The sources have little new before then.
+
+VISIT_DAYS = 30
+VISITS = logging.getLogger("visits")  # one line for each time the page is opened, next to the database; a new file every day
+VISITS.addHandler(TimedRotatingFileHandler(DATABASE.parent / "visits.log", when="midnight", backupCount=VISIT_DAYS, encoding="utf-8", delay=True, utc=True))
+VISITS.setLevel(logging.INFO)
+VISITS.propagate = False
 
 
 def new_slot(data):
@@ -154,13 +162,25 @@ class Handler(BaseHTTPRequestHandler):
             return "unknown"
         return str(address if address.version == 4 else ipaddress.ip_network((address, 64), strict=False))
 
+    def log_visit(self, size):
+        """In the usual web server format, then the country. Only visits through Cloudflare, so not the owner's or health checks."""
+        if not self.headers.get("Cf-Connecting-Ip"):
+            return
+        def clean(name):
+            return "".join(c for c in self.headers.get(name) or "-" if c.isprintable() and c not in '"\\')[:300] or "-"
+        address = clean("Cf-Connecting-Ip").replace(" ", "")
+        when = time.strftime("%d/%b/%Y:%H:%M:%S +0000", time.gmtime())
+        VISITS.info(f'{address} - - [{when}] "GET / HTTP/1.1" 200 {size} "{clean("Referer")}" "{clean("User-Agent")}" {clean("Cf-Ipcountry")}')
+
     def do_GET(self):
         if not self.allowed():
             return
         url = urlparse(self.path)
         query = dict(parse_qsl(url.query))
         if url.path == "/":
-            self.reply((HERE / "static" / "index.html").read_bytes(), kind="text/html")
+            page = (HERE / "static" / "index.html").read_bytes()
+            self.reply(page, kind="text/html")
+            self.log_visit(len(page))
         elif url.path == "/api/state":
             self.reply({"airports": {k: {**a, "added": k not in PERMANENT} for k, a in CONFIG["airports"].items()}, "rules": CONFIG["rules"], "every": CONFIG["collect_every_hours"], "metar_every": CONFIG["metar_every_hours"],
                         "last_collect": STORE.get_meta("last_collect"), "metars_until": STORE.get_meta("metars_until"), "now": int(time.time()), "columns": CONFIG["forecast_columns"], "days_ahead": CONFIG["days_ahead"], "day_parts": CONFIG["day_parts"],

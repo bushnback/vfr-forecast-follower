@@ -1,5 +1,6 @@
 # Your own data and settings
 weather.db*
+visits.log*
 .env
 
 __pycache__/

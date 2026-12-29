@@ -34,13 +34,15 @@ It restarts with the server and keeps its data in the volume `weather`. To insta
 **The app has no login.** It treats two kinds of visitor differently:
 
 - **You**, when you open it at `localhost:8765`: you can also remove added airports.
-- **Everyone else**, at an address in `VFR_ADDRESS`: they can look, use *Update now*, follow slots and add airports after the pilot question. The slots someone follows are saved in their own browser, so nobody sees another person's. Attempts to add airports are limited per visitor, and `max_added_airports` in `config.json` limits the total.
+- **Everyone else**, at an address in `VFR_ADDRESS`: they can look, use *Update now*, follow slots and add airports after the pilot question. The slots someone follows, and their comments on them, are saved in their own browser, so nobody sees another person's. Comments are not sent to the server. Attempts to add airports are limited per visitor, and `max_added_airports` in `config.json` limits the total.
 
 By default only the server itself can reach it. Ways to open it:
 
 - **Just you**, from your own computer: `ssh -L 8765:localhost:8765 your-server`, then http://localhost:8765. Nothing to change.
 - **Your home network**: in `.env` set `VFR_PUBLISH` to the server's address, such as `192.168.1.20`, and `VFR_ADDRESS` to `192.168.1.20:8765`. Docker opens the port past firewalls such as ufw.
 - **The internet**: put a Cloudflare Tunnel or a reverse proxy with HTTPS (Caddy, nginx, Traefik) in front of `http://localhost:8765`, and set `VFR_ADDRESS` to the public name, such as `vfr.example.com`. The proxy must pass on that host name. Visitors are told apart by the `Cf-Connecting-Ip` header that Cloudflare sets; behind another proxy they share one limit unless it sets that header.
+
+**Visits.** Behind Cloudflare, the app writes a line to `visits.log`, next to the database, each time someone opens the page: address, time, referring page, browser and country. Files are kept for 30 days. Nothing is logged for visits that did not come through Cloudflare. To read it: `docker compose exec app sh -c 'cat /data/visits.log*'`. [GoAccess](https://goaccess.io/) turns it into a page with `--log-format='%h %^[%d:%t %^] "%r" %s %b "%R" "%u" %^' --date-format=%d/%b/%Y --time-format=%T`.
 
 To bring data you already have, put your `weather.db` in this folder on the server and run:
 
