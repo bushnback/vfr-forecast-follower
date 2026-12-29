@@ -157,7 +157,7 @@ function vfrPills(v, zone, part) {
     `<div class="runs">${v.periods.map(([a, b, good]) => `<div class="run ${good ? "good" : "bad"}">${clock(a, zone)}–${clock(b, zone)} ${good ? "VFR" : "Not VFR"}</div>`).join("")}</div>`;
 }
 const none = text => `<span class="soft small">${text}</span>`;
-let zoomed = null, listed, question, state, code, current, taf, days = [], open = new Set(), openSlot = null;
+let zoomed = null, listed, question, state, code, current, days = [], open = new Set(), openSlot = null;
 
 const when = (t, zone, opts) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, ...opts }).format(t * 1000);
 const dayName = (t, z) => when(t, z, { weekday: "short", day: "numeric", month: "short" });
@@ -218,12 +218,6 @@ function forecastFigures(list) {
   return text;
 }
 
-function tafBox(f, zone) {
-  if (!f) return `<div class="now soft">No current TAF.</div>`;
-  const time = t => `${dayName(t, zone)}, ${clock(t, zone)}`;
-  return `<div class="now"><b>Forecast for the airport</b> <span class="line">Valid ${time(f.from)} to ${time(f.to)}</span> <span class="soft small">${f.issued ? `· TAF issued ${time(f.issued)}` : "· TAF"}</span><br>
-    <code>${esc(f.raw).replace(/\s+(PROB\d\d(?: (?:TEMPO|INTER))?|BECMG|TEMPO|INTER|FM\d{6})\b/g, "<br>$1")}</code></div>`;
-}
 function nowBox(c, zone) {
   if (!c?.total) return `<div class="now soft">No recent METAR.</div>`;
   const r = c.reports[0], age = Math.max(0, Math.round((state.now - r.time) / 60));
@@ -376,7 +370,7 @@ function draw() {
   const a = state.airports[code], r = state.rules[$("rules").value];
   document.querySelectorAll("#airports button").forEach(b => b.setAttribute("aria-pressed", b.dataset.code === code));
   $("title").innerHTML = `${esc(a.name)} now <span class="soft small">${km(r.visibility_m)} km visibility, ${r.ceiling_ft.toLocaleString("en-GB")} ft ceiling</span>${a.added && state.owner ? ` <button data-drop="${esc(code)}">Remove airport</button>` : ""}`;
-  $("now").innerHTML = nowBox(current, a.tz) + tafBox(taf, a.tz);
+  $("now").innerHTML = nowBox(current, a.tz);
   const hours = Object.values(state.day_parts); $("hours").textContent = `${hours[0][0]}–${hours.at(-1)[1]}`;
   const keep = [...document.querySelectorAll(".grid")].map(g => g.scrollLeft);
   $("days").innerHTML = grid(days.filter(d => d.offset >= 0));
@@ -389,7 +383,7 @@ async function load() {
   state = await api("/api/state");
   if (Object.keys(state.airports).join() !== listed) setup();
   state.bookings = slots().length ? (await api("/api/slots", { slots: sentSlots() })).slots : [];
-  ({ days, current, taf } = await api(`/api/days?airport=${code}&rules=${$("rules").value}`));
+  ({ days, current } = await api(`/api/days?airport=${code}&rules=${$("rules").value}`));
   draw();
   const last = state.last_collect;
   const at = t => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

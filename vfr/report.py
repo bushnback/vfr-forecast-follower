@@ -1,5 +1,4 @@
 """Turns saved forecasts and METARs into what the page shows: days, bookings and the analysis."""
-import json
 from bisect import bisect_left, bisect_right
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -241,15 +240,6 @@ def current_weather(store, code, limits, now):
     """The latest METAR, judged against the limits."""
     found = store.metars(code, now - DAY)
     return rules.verdict(found[-1:], limits) if found else None
-
-
-def current_taf(store, code, now):
-    """The latest TAF as it was sent, or None once it has run out."""
-    found = store.rows("SELECT data FROM forecasts WHERE airport=? AND source='TAF' AND taken<=? ORDER BY taken DESC, id DESC LIMIT 1", code, int(now))
-    taf = json.loads(found[0]["data"]) if found else None
-    if not taf or taf["validTimeTo"] <= now:
-        return None
-    return {"raw": taf["rawTAF"], "issued": issue_time({"source": "TAF", "data": taf, "taken": None}), "from": taf["validTimeFrom"], "to": taf["validTimeTo"]}
 
 
 def bookings_view(store, config, bookings, now):

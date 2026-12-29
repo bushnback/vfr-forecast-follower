@@ -189,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
             code, limits, now = query["airport"], CONFIG["rules"][query["rules"]], time.time()
             self.reply(remember((code, query["rules"]), 45, lambda: {
                 "days": report.airport_view(STORE, CONFIG, code, limits, now),
-                "current": report.current_weather(STORE, code, limits, now), "taf": report.current_taf(STORE, code, now)}))
+                "current": report.current_weather(STORE, code, limits, now)}))
         elif url.path == "/api/question":
             self.reply(airports.ask())
         elif url.path == "/api/analysis" and query.get("rules", "") in ("", *CONFIG["rules"]) \
