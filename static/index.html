@@ -38,13 +38,13 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; g
 .now { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 11px 15px; margin-bottom: 14px; } .now .line span:not(:last-child)::after { content: " · "; }
 .actual { border-left: 3px solid var(--accent); padding-left: 8px; } .figures { display: grid; margin-top: 5px; font-size: 13px; line-height: 1.4; }
 .cell { min-width: 0; }
-.booking { cursor: pointer; } .booking textarea { cursor: text; }
-.tile { display: grid; grid-template-columns: 1.4fr 1fr minmax(auto, 1fr) 14px; gap: 4px 16px; align-items: center; width: 100%; padding: 10px 15px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; }
-.tile .call span { display: inline; } .tile .runs { display: none; } .tile > :nth-child(3) { justify-self: end; } .tile .brief { grid-column: 1 / 4; } .brief span:not(:last-child)::after { content: " · "; } .tile::after { content: "▾"; color: var(--soft); grid-area: 1 / 4; } .tile[aria-expanded="true"]::after { content: "▴"; }
-.more-slot { display: flex; align-items: center; border-top: 1px solid var(--line); } .more-slot .slot { flex: 1; min-width: 0; } .more-slot > button { flex: none; margin-right: 15px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 10px; } .tiles .row { margin: 0; }
+.booking { cursor: pointer; } .booking textarea { cursor: text; } .booking.open { grid-column: 1 / -1; display: flex; align-items: center; }
+.booking .slot { flex: 1; min-width: 0; } .booking > [data-remove] { flex: none; margin-right: 15px; }
+.tile { display: block; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .open .tile { padding: 0; font-weight: 700; }
+.booking:not(.open) .tile { display: flex; flex-direction: column; align-items: start; width: 100%; height: 100%; padding: 12px 15px 14px; border-radius: 10px; } .tile .figures { margin-bottom: 6px; } .tile .runs { display: none; }
 .own { align-self: center; display: grid; gap: 10px; }
-@media (max-width: 720px) { .slot > :first-child { grid-column: 1 / -1; } .more-slot { display: block; } .more-slot > button { display: block; margin: 0 15px 14px auto; }
-  .tile { grid-template-columns: 1fr 14px; } .tile > :nth-child(3) { justify-self: start; } .tile > *, .tile .brief { grid-column: 1; } .tile::after { grid-area: 1 / 2; } }
+@media (max-width: 720px) { .slot > :first-child { grid-column: 1 / -1; } .booking.open { display: block; } .booking > [data-remove] { display: block; margin: 0 15px 14px auto; } }
 .own textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: calc(2lh + 16px); max-height: 160px; resize: vertical; font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 .part { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -326,7 +326,7 @@ function showZoom(cell, pin) {
 function hideZoom() { $("zoom").hidden = true; $("zoom").classList.remove("pinned"); zoomed?.classList.remove("pinned"); zoomed = null; }
 const pinned = () => $("zoom").classList.contains("pinned");
 
-// A followed slot: one line, which opens to show each forecast's own figures above the call made from them, then what really happened.
+// A followed slot: a small tile, replaced when opened by each forecast's own figures above the call made from them, then what really happened.
 function bookingRow(b) {
   const a = state.airports[b.airport] || { name: b.airport, tz: "UTC" }, v = b.verdict, first = b.when_booked, now = b.latest;
   const column = (title, sub, content) => `<div class="cell"><b>${title}</b><div class="soft small">${sub}</div>${content}</div>`;
@@ -340,21 +340,21 @@ function bookingRow(b) {
     v ? column("Actual weather", "", pill(VERDICTS.no_data)) : b.end < state.now ? column("Actual weather", "", none("Waiting for METARs")) : "";
   const said = v ? (v.total ? vfrPills(b.vfr, a.tz, true) : pill(VERDICTS.no_data)) : b.end < state.now ? none("Waiting for METARs") :
     now ? (now.whole_day ? `<span class="small">Whole day:</span> ` : "") + callPill(now) : none("No forecast yet");
-  // The newest weather in one line: measured once the slot is over, otherwise forecast.
+  // The newest weather: measured once the slot is over, otherwise forecast.
   const weather = v?.total ? (v.total > 1 ? worst(v) : measured(v)) : b.end >= state.now && now && !now.whole_day ? forecastFigures([now]) : "";
-  const shown = b.id === openSlot;
-  return `<div class="row booking" data-slot="${esc(b.id)}"><button class="tile" aria-expanded="${shown}"><span><b>${esc(a.name)}</b> ${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}</span>
-      <span class="soft small">Following since ${dayName(b.created, a.tz)}</span><span>${said}</span>${weather && `<span class="brief small">${weather}</span>`}</button>${!shown ? "" : `
-    <div class="more-slot"><div class="slot"><div class="cell own"><div class="soft small">${b.note ? `${esc(b.note)} · ` : ""}${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC<br>${esc(b.rules_name)} limits: ${km(b.rules.visibility_m)} km visibility, ${feet(b.rules.ceiling_ft)} ceiling</div>
+  if (b.id !== openSlot) return `<div class="row booking" data-slot="${esc(b.id)}"><button class="tile" aria-expanded="false"><b>${esc(a.name)}</b><span>${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}</span>
+    <span class="soft small">Following since ${dayName(b.created, a.tz)}</span>${weather && `<span class="figures">${weather}</span>`}${said}</button></div>`;
+  return `<div class="row booking open" data-slot="${esc(b.id)}"><div class="slot"><div class="cell own"><div><button class="tile" aria-expanded="true">${esc(a.name)}</button>${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}
+      <div class="soft small">${b.note ? `${esc(b.note)} · ` : ""}${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC<br>${esc(b.rules_name)} limits: ${km(b.rules.visibility_m)} km visibility, ${feet(b.rules.ceiling_ft)} ceiling</div></div>
       <textarea data-comment="${esc(b.id)}" rows="2" maxlength="500" placeholder="Add a comment" aria-label="Your comment">${esc(slots().find(s => slotId(s) === b.id)?.comment)}</textarea></div>
     ${forecast("When you started following", first)}${latest}${actual}</div>
-    <button data-remove="${esc(b.id)}">Stop following</button></div>`}</div>`;
+    <button data-remove="${esc(b.id)}">Stop following</button></div>`;
 }
 
 function draw() {
   const upcoming = state.bookings.filter(b => !b.verdict), done = state.bookings.filter(b => b.verdict).reverse();
   const typing = document.activeElement?.matches("[data-comment]") && document.activeElement;  // a refresh must not interrupt a comment
-  $("bookings").innerHTML = (upcoming.length ? `<h2>Slots you follow <span class="soft small">saved in this browser only</span></h2>${upcoming.map(bookingRow).join("")}` : "") + (done.length ? `<h2>Finished slots</h2>${done.map(bookingRow).join("")}` : "");
+  $("bookings").innerHTML = (upcoming.length ? `<h2>Slots you follow <span class="soft small">saved in this browser only</span></h2><div class="tiles">${upcoming.map(bookingRow).join("")}</div>` : "") + (done.length ? `<h2>Finished slots</h2><div class="tiles">${done.map(bookingRow).join("")}</div>` : "");
   const again = typing && [...document.querySelectorAll("[data-comment]")].find(x => x.dataset.comment === typing.dataset.comment);
   if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(typing.selectionStart, typing.selectionEnd); }
   const a = state.airports[code], r = state.rules[$("rules").value];
@@ -487,7 +487,7 @@ document.addEventListener("click", e => {  // a followed slot opens, and closes 
   if (!slot || !tile && (e.target.closest("button, textarea") || String(getSelection()))) return;
   openSlot = openSlot === slot.dataset.slot ? null : slot.dataset.slot;
   draw();
-  if (tile) [...document.querySelectorAll("[data-slot]")].find(x => x.dataset.slot === slot.dataset.slot)?.querySelector(".tile").focus({ preventScroll: true });
+  if (tile && !e.detail) [...document.querySelectorAll("[data-slot]")].find(x => x.dataset.slot === slot.dataset.slot)?.querySelector(".tile").focus({ preventScroll: true });
 });
 document.addEventListener("input", e => {  // saved while typing
   const id = e.target.dataset?.comment;
