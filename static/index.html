@@ -39,12 +39,12 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; g
 .actual { border-left: 3px solid var(--accent); padding-left: 8px; } .figures { display: grid; margin-top: 5px; font-size: 13px; line-height: 1.4; }
 .cell { min-width: 0; }
 .booking { cursor: pointer; } .booking textarea { cursor: text; } .booking.open { display: flex; align-items: center; }
-.booking .slot { flex: 1; min-width: 0; } .booking > [data-remove] { flex: none; margin-right: 15px; }
-.tile { display: block; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .open .tile { padding: 0; font-weight: 700; }
-.booking:not(.open) .tile { display: grid; grid-template-columns: 1fr 2fr 140px; gap: 6px 20px; align-items: center; width: 100%; padding: 10px 15px; border-radius: 10px; }
-.tile .figures { grid-auto-flow: column; grid-template: repeat(3, auto) / 160px 160px auto; justify-content: start; margin: 0; } .tile .runs { display: none; }
+.booking .slot { flex: 1; min-width: 0; } .booking > [data-remove] { flex: none; width: 130px; margin-right: 15px; }
+.tile { border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .open .tile { display: block; padding: 0; font-weight: 700; }
+.booking:not(.open) .tile { width: 100%; padding-right: 160px; border-radius: 10px; }  /* the same columns as when open, where the button is on the right */
+.booking:not(.open) .tile > span { display: flex; flex-direction: column; align-items: start; } .tile .last { margin-top: auto; padding-top: 6px; } .tile .runs { display: none; }
 .own { align-self: center; display: grid; gap: 10px; }
-@media (max-width: 720px) { .slot > :first-child { grid-column: 1 / -1; } .booking.open { display: block; } .booking:not(.open) .tile { grid-template-columns: 1fr; } .tile .figures { grid-template: repeat(4, auto) / 1fr 1fr; justify-content: stretch; } .booking > [data-remove] { display: block; margin: 0 15px 14px auto; } }
+@media (max-width: 720px) { .slot > :first-child { grid-column: 1 / -1; } .booking.open { display: block; } .booking:not(.open) .tile { padding-right: 15px; } .booking > [data-remove] { display: block; margin: 0 15px 14px auto; } }
 .own textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: calc(2lh + 16px); max-height: 160px; resize: vertical; font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 .part { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -326,7 +326,7 @@ function showZoom(cell, pin) {
 function hideZoom() { $("zoom").hidden = true; $("zoom").classList.remove("pinned"); zoomed?.classList.remove("pinned"); zoomed = null; }
 const pinned = () => $("zoom").classList.contains("pinned");
 
-// A followed slot: a short row, replaced when opened by each forecast's own figures above the call made from them, then what really happened.
+// A followed slot: a short row with the calls, replaced when opened by each forecast's own figures above the call made from them, then what really happened.
 function bookingRow(b) {
   const a = state.airports[b.airport] || { name: b.airport, tz: "UTC" }, v = b.verdict, first = b.when_booked, now = b.latest;
   const column = (title, sub, content) => `<div class="cell"><b>${title}</b><div class="soft small">${sub}</div>${content}</div>`;
@@ -338,12 +338,13 @@ function bookingRow(b) {
   const latest = same ? column(title, "", none(b.end < state.now ? "The same one" : "Nothing newer yet")) : forecast(title, now, now ? `<div class="soft small">${trendText(b.trend)}</div>` : "");
   const actual = v?.total ? column("Actual weather", `${v.good} of ${v.total} METARs met the limits`, `<span class="figures">${v.total > 1 ? worst(v) : measured(v)}</span>${vfrPills(b.vfr, a.tz, true)}`) :
     v ? column("Actual weather", "", pill(VERDICTS.no_data)) : b.end < state.now ? column("Actual weather", "", none("Waiting for METARs")) : "";
-  const said = v ? (v.total ? vfrPills(b.vfr, a.tz, true) : pill(VERDICTS.no_data)) : b.end < state.now ? none("Waiting for METARs") :
-    now ? (now.whole_day ? `<span class="small">Whole day:</span> ` : "") + callPill(now) : none("No forecast yet");
-  // The newest weather: measured once the slot is over, otherwise forecast.
-  const weather = v?.total ? (v.total > 1 ? worst(v) : measured(v)) : b.end >= state.now && now && !now.whole_day ? forecastFigures([now]) : "";
-  if (b.id !== openSlot) return `<div class="row booking" data-slot="${esc(b.id)}"><button class="tile" aria-expanded="false"><span><b>${esc(a.name)}</b><br>${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}<br>
-    <span class="soft small">Following since ${dayName(b.created, a.tz)}</span></span><span class="figures">${weather}</span><span>${said}</span></button></div>`;
+  if (b.id !== openSlot) {  // closed: only the calls, in the same columns
+    const short = (title, sub, call) => `<span><b>${title}</b>${sub && `<span class="soft small">${sub}</span>`}<span class="last">${call}</span></span>`;
+    const said = f => f ? (f.whole_day ? `<span class="small">Whole day:</span> ` : "") + callPill(f) : none("No forecast yet");
+    const result = v ? (v.total ? vfrPills(b.vfr, a.tz, true) : pill(VERDICTS.no_data)) : b.end < state.now ? none("Waiting for METARs") : "";
+    return `<div class="row booking" data-slot="${esc(b.id)}"><button class="tile slot" aria-expanded="false"><span><b>${esc(a.name)}</b><span>${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}</span></span>
+      ${short("When you started following", `${dayName(first?.issued ?? b.created, a.tz)}, ${clock(first?.issued ?? b.created, a.tz)}`, said(first))}${short(title, "", said(now))}${result && short("Actual weather", "", result)}</button></div>`;
+  }
   return `<div class="row booking open" data-slot="${esc(b.id)}"><div class="slot"><div class="cell own"><div><button class="tile" aria-expanded="true">${esc(a.name)}</button>${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}
       <div class="soft small">${b.note ? `${esc(b.note)} · ` : ""}${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC<br>${esc(b.rules_name)} limits: ${km(b.rules.visibility_m)} km visibility, ${feet(b.rules.ceiling_ft)} ceiling</div></div>
       <textarea data-comment="${esc(b.id)}" rows="2" maxlength="500" placeholder="Add a comment" aria-label="Your comment">${esc(slots().find(s => slotId(s) === b.id)?.comment)}</textarea></div>
