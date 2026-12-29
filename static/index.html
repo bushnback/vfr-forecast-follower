@@ -393,7 +393,7 @@ function draw() {
   if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(typing.selectionStart, typing.selectionEnd); }
   const a = state.airports[code], r = state.rules[$("rules").value];
   document.querySelectorAll("#airports button").forEach(b => b.setAttribute("aria-pressed", b.dataset.code === code));
-  $("title").innerHTML = `${esc(a.name)} now <span class="soft small">${km(r.visibility_m)} km visibility, ${r.ceiling_ft.toLocaleString("en-GB")} ft ceiling</span>${a.added && state.owner ? ` <button data-drop="${esc(code)}">Remove airport</button>` : ""}`;
+  $("title").innerHTML = `${esc(a.name)} now <span class="soft small">Minima being used (${esc($("rules").value)}): ${km(r.visibility_m)} km visibility, ${feet(r.ceiling_ft)} ceiling</span>${a.added && state.owner ? ` <button data-drop="${esc(code)}">Remove airport</button>` : ""}`;
   $("now").innerHTML = nowBox(current, a.tz) + tafBox(taf, a.tz);
   const hours = Object.values(state.day_parts); $("hours").textContent = `${hours[0][0]}–${hours.at(-1)[1]}`;
   const keep = [...document.querySelectorAll(".grid")].map(g => g.scrollLeft);
