@@ -45,7 +45,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; g
 .own { align-self: center; display: grid; gap: 10px; }
 @media (max-width: 720px) { .slot > :first-child { grid-column: 1 / -1; } .more-slot { display: block; } .more-slot > button { display: block; margin: 0 15px 14px auto; }
   .tile { grid-template-columns: 1fr 14px; } .tile > :nth-child(3) { justify-self: start; } .tile > *, .tile .brief { grid-column: 1; } .tile::after { grid-area: 1 / 2; } }
-.own textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: 38px; max-height: 160px; resize: vertical; font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+.own textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: calc(2lh + 16px); max-height: 160px; resize: vertical; font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 .part { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .part dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin: 0; font-size: 14px; } .part dd { margin: 0; text-align: right; }
@@ -346,7 +346,7 @@ function bookingRow(b) {
   return `<div class="row booking" data-slot="${esc(b.id)}"><button class="tile" aria-expanded="${shown}"><span><b>${esc(a.name)}</b> ${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}</span>
       <span class="soft small">Following since ${dayName(b.created, a.tz)}</span><span>${said}</span>${weather && `<span class="brief small">${weather}</span>`}</button>${!shown ? "" : `
     <div class="more-slot"><div class="slot"><div class="cell own"><div class="soft small">${b.note ? `${esc(b.note)} · ` : ""}${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC<br>${esc(b.rules_name)} limits: ${km(b.rules.visibility_m)} km visibility, ${feet(b.rules.ceiling_ft)} ceiling</div>
-      <textarea data-comment="${esc(b.id)}" rows="1" maxlength="500" placeholder="Add a comment" aria-label="Your comment">${esc(slots().find(s => slotId(s) === b.id)?.comment)}</textarea></div>
+      <textarea data-comment="${esc(b.id)}" rows="2" maxlength="500" placeholder="Add a comment" aria-label="Your comment">${esc(slots().find(s => slotId(s) === b.id)?.comment)}</textarea></div>
     ${forecast("When you started following", first)}${latest}${actual}</div>
     <button data-remove="${esc(b.id)}">Stop following</button></div>`}</div>`;
 }
