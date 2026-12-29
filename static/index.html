@@ -38,7 +38,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; g
 .now { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 11px 15px; margin-bottom: 14px; } .now .line span:not(:last-child)::after { content: " · "; }
 .actual { border-left: 3px solid var(--accent); padding-left: 8px; } .figures { display: grid; margin-top: 5px; font-size: 13px; line-height: 1.4; }
 .metars { display: block; padding: 3px 9px; font-size: 13px; margin-top: 6px; }
-.metar { display: grid; grid-template-columns: 56px 1fr; gap: 8px; padding: 2px 0; font-size: 12px; } .metar.good, .metar.bad { background: none; } .metar b { white-space: nowrap; } .metar code { font-size: 12px; }
+.metar { display: grid; grid-template-columns: 62px 1fr; gap: 8px; padding: 3px 0; font-size: 13px; } .metar.good, .metar.bad { background: none; } .metar b { white-space: nowrap; }
 .cell { min-width: 0; }
 .booking { cursor: pointer; } .booking textarea { cursor: text; } .booking.open { display: flex; align-items: center; }
 .stage { display: block; color: var(--ink); } .booking .slot { flex: 1; min-width: 0; } .booking > [data-remove] { flex: none; width: 130px; margin-right: 15px; }
@@ -346,7 +346,7 @@ function showMetars(cell, date) {
   const box = $("zoom"), list = d.actual.reports, good = list.filter(r => !r.broken.length).length;
   box.style.width = "max-content";
   box.innerHTML = `<div class="top"><div><b>${dateText(date, { weekday: "short", day: "numeric", month: "short" })}, METARs</b><br><span class="soft small">${good} of ${list.length} met the limits. LT is local time at the airport.</span></div><button class="close">Close</button></div>
-    ${list.map(r => `<div class="metar ${r.broken.length ? "bad" : "good"}"><b>${clock(r.time, zone)} LT</b><span><code>${esc(r.raw)}</code>${r.broken.length ? ` (below limits: ${esc(r.broken.join(", "))})` : ""}</span></div>`).join("")}`;
+    ${list.map(r => `<div class="metar ${r.broken.length ? "bad" : "good"}"><b>${clock(r.time, zone)} LT</b><span><code>${esc(r.raw)}</code>${r.broken.length ? `<br>(below limits: ${esc(r.broken.join(", "))})` : ""}</span></div>`).join("")}`;
   placeZoom(cell, true);
 }
 function hideZoom() { $("zoom").hidden = true; $("zoom").classList.remove("pinned"); zoomed?.classList.remove("pinned"); zoomed = null; }
