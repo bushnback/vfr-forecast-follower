@@ -39,6 +39,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; g
 .now { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 11px 15px; margin-bottom: 14px; } .now .line span:not(:last-child)::after { content: " · "; }
 .actual { border-left: 3px solid var(--accent); padding-left: 8px; } .figures { display: grid; margin-top: 5px; font-size: 13px; line-height: 1.4; } .row summary { align-items: start; }
 .cell { min-width: 0; }
+.own { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: start; padding: 0 15px 11px; } .own textarea { flex: 1 1 220px; min-width: 0; box-sizing: border-box; field-sizing: content; min-height: 38px; max-height: 160px; resize: vertical; font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 .row .body { border-top: 1px solid var(--line); padding: 14px 15px; }
 .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 .part { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -169,6 +170,8 @@ async function api(path, data) {
 // The slots you follow are remembered by this browser only.
 const slots = () => { try { const s = JSON.parse(localStorage.slots || "[]"); return Array.isArray(s) ? s : []; } catch { return []; } };
 const keepSlots = list => { localStorage.slots = JSON.stringify(list); };
+// Comments stay in this browser: the app is never sent them.
+const sentSlots = () => slots().map(({ comment, ...slot }) => slot);
 const slotId = s => `${s.airport} ${s.start}`;
 async function followSlot(data) {
   if (slots().length >= state.max_slots) throw new Error(`You can follow up to ${state.max_slots} slots. Stop following one first.`);
@@ -325,17 +328,21 @@ const pinned = () => $("zoom").classList.contains("pinned");
 function bookingRow(b) {
   const a = state.airports[b.airport] || { name: b.airport, tz: "UTC" }, key = `booking ${b.id}`, v = b.verdict, now = b.latest;
   const status = v ? (v.total ? vfrPills(b.vfr, a.tz, true) : pill(VERDICTS.no_data)) : b.end < state.now ? none("Waiting for METARs") : now ? partCall(now) : none("No forecast yet");
-  return `<details class="row booking" data-key="${key}" ${open.has(key) ? "open" : ""}><summary><span class="cell"><b>${esc(a.name)}</b> ${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}<br><span class="soft small">${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC · ${esc(b.rules_name)}${b.note ? ` · ${esc(b.note)}` : ""}</span></span>
+  return `<div class="row booking"><details data-key="${key}" ${open.has(key) ? "open" : ""}><summary><span class="cell"><b>${esc(a.name)}</b> ${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}<br><span class="soft small">${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC · ${esc(b.rules_name)}${b.note ? ` · ${esc(b.note)}` : ""}</span></span>
     <span class="cell"><span class="soft small">When you started</span><br>${b.when_booked ? partCall(b.when_booked) : none("No forecast")}</span>
     <span class="cell"><span class="soft small">${v ? "Result" : "Now"}</span><br>${status}</span>
     <span class="cell soft small">${v ? `${v.good} of ${v.total} METARs met the limits` : now ? `${now.source === "TAF" ? "From TAF" : "Long-range forecast"}<br>${b.trend}` : ""}</span></summary>
     <div class="body">${why({ ...b, start: b.start }, a.tz)}${now?.raw && !v ? `<p><code>${esc(now.raw)}</code></p>` : ""}
-    <p class="soft small">Limits: ${km(b.rules.visibility_m)} km visibility, ${b.rules.ceiling_ft.toLocaleString("en-GB")} ft ceiling.</p><button data-remove="${b.id}">Stop following</button></div></details>`;
+    <p class="soft small">Limits: ${km(b.rules.visibility_m)} km visibility, ${b.rules.ceiling_ft.toLocaleString("en-GB")} ft ceiling.</p></div></details>
+    <div class="own"><textarea data-comment="${esc(b.id)}" rows="1" maxlength="500" placeholder="Add a comment" aria-label="Your comment">${esc(slots().find(s => slotId(s) === b.id)?.comment)}</textarea><button data-remove="${esc(b.id)}">Stop following</button></div></div>`;
 }
 
 function draw() {
   const upcoming = state.bookings.filter(b => !b.verdict), done = state.bookings.filter(b => b.verdict).reverse();
+  const typing = document.activeElement?.matches("[data-comment]") && document.activeElement;  // a refresh must not interrupt a comment
   $("bookings").innerHTML = (upcoming.length ? `<h2>Slots you follow <span class="soft small">saved in this browser only</span></h2>${upcoming.map(bookingRow).join("")}` : "") + (done.length ? `<h2>Finished slots</h2>${done.map(bookingRow).join("")}` : "");
+  const again = typing && [...document.querySelectorAll("[data-comment]")].find(x => x.dataset.comment === typing.dataset.comment);
+  if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(typing.selectionStart, typing.selectionEnd); }
   const a = state.airports[code], r = state.rules[$("rules").value];
   document.querySelectorAll("#airports button").forEach(b => b.setAttribute("aria-pressed", b.dataset.code === code));
   $("title").innerHTML = `${esc(a.name)}: next days <span class="soft small">${km(r.visibility_m)} km visibility, ${r.ceiling_ft.toLocaleString("en-GB")} ft ceiling</span>${a.added && state.owner ? ` <button data-drop="${esc(code)}">Remove airport</button>` : ""}`;
@@ -351,7 +358,7 @@ function draw() {
 async function load() {
   state = await api("/api/state");
   if (Object.keys(state.airports).join() !== listed) setup();
-  state.bookings = slots().length ? (await api("/api/slots", { slots: slots() })).slots : [];
+  state.bookings = slots().length ? (await api("/api/slots", { slots: sentSlots() })).slots : [];
   ({ days, current } = await api(`/api/days?airport=${code}&rules=${$("rules").value}`));
   draw();
   const last = state.last_collect;
@@ -380,7 +387,7 @@ async function act(button, work) {
 }
 
 async function showAnalysis() {
-  const r = $("only").value ? await api("/api/slots/analysis", { airport: $("where").value, slots: slots() }) : await api(`/api/analysis?airport=${$("where").value}&rules=${$("judge").value}`), c = r.counts;
+  const r = $("only").value ? await api("/api/slots/analysis", { airport: $("where").value, slots: sentSlots() }) : await api(`/api/analysis?airport=${$("where").value}&rules=${$("judge").value}`), c = r.counts;
   $("judge").disabled = $("only").value === "bookings";
   if (!r.judged) { $("results").innerHTML = `<h2>Results</h2><div class="empty">Nothing finished yet. Results appear once a followed day has passed and its METARs are in.</div>`; return; }
   const unit = $("only").value ? "slots" : "days";
@@ -437,6 +444,17 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("zoom")
   if (e.key === "Enter" && e.target.matches?.("[data-zoom]")) { e.preventDefault(); showZoom(e.target, true); } });
 addEventListener("scroll", () => { if (!$("zoom").hidden) hideZoom(); }, { passive: true });
 document.addEventListener("toggle", e => { const key = e.target.dataset?.key; if (key) e.target.open ? open.add(key) : open.delete(key); }, true);
+// A click outside the options for following a slot closes them. It runs before the other click handlers, and leaves the rest of
+// the page as it is, so whatever was clicked still works.
+document.addEventListener("click", e => {
+  if (e.target.closest(".detail")) return;
+  const own = e.target.closest("[data-open]");  // this button opens and closes its own options
+  document.querySelectorAll('[data-open][aria-expanded="true"]').forEach(b => {
+    if (b === own) return;
+    open.delete(b.dataset.open); b.closest("tr").nextElementSibling.remove();
+    b.textContent = "Follow slot"; b.setAttribute("aria-expanded", "false");
+  });
+}, true);
 document.addEventListener("click", e => {
   const book = e.target.closest("[data-book]"), remove = e.target.closest("[data-remove]"), toggle = e.target.closest("[data-open]");
   if (toggle) { const key = toggle.dataset.open; open.has(key) ? open.delete(key) : open.add(key); draw(); document.querySelector(`[data-open="${key}"]`)?.focus(); }
@@ -450,6 +468,10 @@ document.addEventListener("click", e => {
     if (!remove.dataset.sure) { remove.dataset.sure = 1; remove.textContent = "Stop following this slot?"; return; }
     act(remove, async () => keepSlots(slots().filter(s => slotId(s) !== remove.dataset.remove)));
   }
+});
+document.addEventListener("input", e => {  // saved while typing
+  const id = e.target.dataset?.comment;
+  if (id) keepSlots(slots().map(s => slotId(s) === id ? { ...s, comment: e.target.value } : s));
 });
 load().catch(problem);
 setInterval(() => load().catch(() => say("The app is not running. Start it again to update.")), 60000);
