@@ -324,6 +324,17 @@ class Following(unittest.TestCase):
         low, lower = guess(low=60, temp=12, dew=9), guess(low=60, temp=12, dew=10)
         self.assertEqual(rules.merge_reasons([low, lower, guess(low=0)]), {"cloud_base": [800, 2000]})
 
+    def test_latest_taf_is_shown_until_it_runs_out(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(Path(folder) / "t.db")
+            self.assertIsNone(report.current_taf(store, "EFHK", T0))
+            for name, taken in (("OLD", T0), ("NEW", T0 + 6 * H)):
+                store.add_forecast("EFHK", "TAF", name, taken, {**taf(group(0, 24)), "rawTAF": name, "issueTime": "2027-01-01T00:00:00Z"})
+            store.add_forecast("EFHK", "Norway", "x", T0 + 7 * H, [])
+            self.assertEqual(report.current_taf(store, "EFHK", T0 + 8 * H), {"raw": "NEW", "issued": T0, "from": T0, "to": T0 + 24 * H})
+            self.assertIsNone(report.current_taf(store, "EFHK", T0 + 24 * H))
+            self.assertIsNone(report.current_taf(store, "YSSY", T0 + 8 * H))
+
     def test_day_follows_most_of_its_parts(self):
         self.assertEqual(rules.day_call([("likely", 0.9), ("likely", 0.8), ("unlikely", 0.6)]), ("likely", 0.7))
         self.assertEqual(rules.day_call([("unlikely", 0.6), ("likely", 0.9)]), ("unlikely", 0.5))
