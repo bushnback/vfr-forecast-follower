@@ -348,6 +348,21 @@ class Following(unittest.TestCase):
             source.broken = True
             self.assertTrue(collect.refresh_airport(store, source, "YSSY", T0 + 5 * H))  # the TAF still arrives
 
+    def test_next_metar_follows_the_airports_rhythm(self):
+        m = 60
+        self.assertIsNone(report.metar_due(self.store, "EFHK", T0))
+        def send(code, *minutes, kind="METAR"):
+            self.store.add_metars([{**metar(), "icaoId": code, "obsTime": T0 + x * m, "metarType": kind} for x in minutes])
+        send("EFHK", 20, 50, 80, 110)
+        self.assertEqual(report.metar_due(self.store, "EFHK", T0 + 112 * m), T0 + 149 * m)
+        self.assertEqual(report.metar_due(self.store, "EFHK", T0 + 165 * m), T0 + 149 * m)  # late
+        self.assertEqual(report.metar_due(self.store, "EFHK", T0 + 170 * m), T0 + 179 * m)  # not coming
+        send("KJFK", 51, 111, 171)
+        self.assertEqual(report.metar_due(self.store, "KJFK", T0 + 172 * m), T0 + 240 * m)
+        send("YSSY", 0, 30, 60, 90)
+        send("YSSY", 92, 94, 97, 99, 101, kind="SPECI")  # extra reports don't change the rhythm
+        self.assertEqual(report.metar_due(self.store, "YSSY", T0 + 102 * m), T0 + 129 * m)
+
     def test_latest_taf_is_shown_until_it_runs_out(self):
         with tempfile.TemporaryDirectory() as folder:
             store = Store(Path(folder) / "t.db")

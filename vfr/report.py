@@ -1,6 +1,7 @@
 """Turns saved forecasts and METARs into what the page shows: days, bookings and the analysis."""
 import json
 from bisect import bisect_left, bisect_right
+from collections import Counter
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -8,6 +9,7 @@ from . import rules
 
 HOUR = 3600
 DAY = 24 * HOUR
+METAR_OUT_AFTER = 9 * 60  # a METAR can nearly always be fetched this long after its observation
 SETTLE_AFTER = 20 * 60   # let the last METAR arrive
 HOURLY_FOR = 58 * HOUR   # the live forecast is hourly for about this long, then 6-hourly
 REPORT_HOLDS = 2 * HOUR  # a METAR counts until the next one, but not longer than this
@@ -241,6 +243,22 @@ def current_weather(store, code, limits, now):
     """The latest METAR, judged against the limits."""
     found = store.metars(code, now - DAY)
     return rules.verdict(found[-1:], limits) if found else None
+
+
+def metar_due(store, code, now):
+    """When the next METAR should be out, from the airport's own rhythm. None if it has sent none lately.
+
+    A late one stays due for 20 minutes. After that, the one after it is waited for.
+    """
+    times = [m["obsTime"] for m in store.metars(code, now - DAY) if m.get("metarType") != "SPECI"]
+    if not times:
+        return None
+    gaps = Counter(b - a for a, b in zip(times, times[1:]))
+    gap = max(10 * 60, gaps.most_common(1)[0][0]) if gaps else HOUR
+    due = times[-1] + gap + METAR_OUT_AFTER
+    while due < now - 20 * 60:
+        due += gap
+    return int(due)
 
 
 def current_taf(store, code, now):

@@ -98,7 +98,7 @@ th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 
     <div id="bookings"></div>
     <h2>Next days: forecasts</h2>
     <div id="days"></div>
-    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span>, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times are in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. The newest METAR and TAF are fetched when you open an airport. For the newest long-range forecasts, press Update now at the top.</p>
+    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span>, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times are in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. The newest METAR and TAF are fetched when you open an airport, and while you look at it whenever a new METAR is due. For the newest long-range forecasts, press Update now at the top.</p>
     <div id="past"></div>
   </section>
   <section id="analysis" hidden>
@@ -404,13 +404,13 @@ function draw() {
   document.querySelectorAll(".grid").forEach((g, i) => { g.scrollLeft = keep[i] ?? 0; });
 }
 
-let refreshed = 0;
+let refreshed = 0, due = null;  // when the page was last updated, and when the next METAR should be out
 async function load() {
   state = await api("/api/state");
   if (Object.keys(state.airports).join() !== listed) setup();
   state.bookings = slots().length ? (await api("/api/slots", { slots: sentSlots() })).slots : [];
   const looking = `airport=${code}&rules=${$("rules").value}`, same = () => looking === `airport=${code}&rules=${$("rules").value}`;
-  ({ days, current, taf } = await api(`/api/days?${looking}`));
+  ({ days, current, taf, due } = await api(`/api/days?${looking}`));
   draw();
   // Then ask for the newest METAR and TAF, without holding up the page.
   api(`/api/now?${looking}`).then(async now => {
@@ -418,13 +418,13 @@ async function load() {
     const fresh = now.new ? await api(`/api/days?${looking}`) : {};
     if (!same()) return;
     if (fresh.days) days = fresh.days;
-    ({ current, taf } = now);
+    ({ current, taf, due } = now);
     draw();
   }).catch(() => {});  // what is saved stays on the page
   const last = state.last_collect;
   const at = t => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   $("updated").textContent = last ? `Updated: forecasts ${at(last.time)}${state.metars_until ? ` · METARs ${at(state.metars_until)}` : ""}` : "Collecting the first forecasts…";
-  $("every").textContent = state.every; $("metar-every").textContent = state.metar_every;
+  $("every").textContent = state.every; $("metar-every").textContent = state.metar_every === 1 ? "hour" : `${state.metar_every} hours`;
   refreshed = Date.now();
   say(last?.errors?.length ? "Some data could not be updated:\n" + last.errors.join("\n") : "");
 }
@@ -552,10 +552,11 @@ if (location.hash.startsWith("#visitors=")) {
 }
 if (PRIVATE.test(localStorage.visitors)) { $("visitors").href = localStorage.visitors; $("visitors").hidden = false; }
 load().catch(problem);
-// Every 5 minutes, or every minute while past weather is loading. Not while the page is out of sight: then as soon as it is back.
+// When the next METAR is due, every 5 minutes if it is late, and at least every hour. Every minute while past weather is loading.
+// Not while the page is out of sight: then as soon as it is back.
 function refresh() {
-  const wait = state?.airports[code]?.loading ? 1 : 5;
-  if (!document.hidden && Date.now() - refreshed > wait * 60000 - 5000) load().catch(() => say("The app is not running. Start it again to update."));
+  const ago = Date.now() - refreshed + 5000, late = state && due && state.now + ago / 1000 >= due;  // by the server's clock
+  if (!document.hidden && ago >= (state?.airports[code]?.loading ? 1 : late ? 5 : 60) * 60000) load().catch(() => say("The app is not running. Start it again to update."));
 }
 setInterval(refresh, 60000);
 document.addEventListener("visibilitychange", refresh);
