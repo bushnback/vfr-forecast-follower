@@ -35,11 +35,12 @@ dialog { width: min(460px, calc(100vw - 24px)); background: var(--card); color: 
 dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; gap: 14px; } dialog h2, dialog p, dialog .msg { margin: 0; } dialog .buttons { display: flex; gap: 8px; justify-content: end; }
 .row { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
 .slot { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 14px 20px; padding: 12px 15px 14px; } .slot .figures { margin-bottom: 6px; } .slot ul { margin: 0; padding-left: 14px; font-size: 12px; }
-@media (max-width: 720px) { .slot > :first-child { grid-column: 1 / -1; } }
 .now { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 11px 15px; margin-bottom: 14px; } .now .line span:not(:last-child)::after { content: " · "; }
 .actual { border-left: 3px solid var(--accent); padding-left: 8px; } .figures { display: grid; margin-top: 5px; font-size: 13px; line-height: 1.4; }
 .cell { min-width: 0; }
-.own { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; } .own button { margin-top: auto; }  /* at the bottom of the card */
+.booking { display: flex; align-items: center; } .booking .slot { flex: 1; min-width: 0; } .booking > button { flex: none; margin-right: 15px; }
+.own { align-self: center; display: grid; gap: 10px; }
+@media (max-width: 720px) { .slot > :first-child { grid-column: 1 / -1; } .booking { display: block; } .booking > button { display: block; margin: 0 15px 14px auto; } }
 .own textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: 38px; max-height: 160px; resize: vertical; font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 .part { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -335,9 +336,9 @@ function bookingRow(b) {
     v ? column("Actual weather", "", pill(VERDICTS.no_data)) : b.end < state.now ? column("Actual weather", "", none("Waiting for METARs")) : "";
   return `<div class="row booking"><div class="slot"><div class="cell own"><div><b>${esc(a.name)}</b><br>${dayName(b.start, a.tz)}, ${clock(b.start, a.tz)}–${clock(b.end, a.tz)}
       <div class="soft small">${b.note ? `${esc(b.note)} · ` : ""}${clock(b.start, "UTC")}–${clock(b.end, "UTC")} UTC<br>${esc(b.rules_name)} limits: ${km(b.rules.visibility_m)} km visibility, ${feet(b.rules.ceiling_ft)} ceiling</div></div>
-      <textarea data-comment="${esc(b.id)}" rows="1" maxlength="500" placeholder="Add a comment" aria-label="Your comment">${esc(slots().find(s => slotId(s) === b.id)?.comment)}</textarea>
-      <button data-remove="${esc(b.id)}">Stop following</button></div>
-    ${forecast("When you started following", first)}${latest}${actual}</div></div>`;
+      <textarea data-comment="${esc(b.id)}" rows="1" maxlength="500" placeholder="Add a comment" aria-label="Your comment">${esc(slots().find(s => slotId(s) === b.id)?.comment)}</textarea></div>
+    ${forecast("When you started following", first)}${latest}${actual}</div>
+    <button data-remove="${esc(b.id)}">Stop following</button></div>`;
 }
 
 function draw() {
