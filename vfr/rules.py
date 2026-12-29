@@ -119,6 +119,8 @@ def guess(rows, start, end, rules, settings, opening=True):
     - there is a fair amount of low cloud, with steady rain
     - the air is almost saturated with little wind (mist or fog)
     - the wind is above a personal limit
+
+    Almost saturated air with little low cloud and more wind stays likely, but barely: fog or low cloud can still form.
     """
     hours = _received(rows, start, end, opening)
     if not hours:
@@ -138,12 +140,15 @@ def guess(rows, start, end, rules, settings, opening=True):
                     for h in hours),
         "wind": bool(rules.get("max_wind_kt")) and wind > rules["max_wind_kt"],
     }
+    damp = not cloudy and spread < s["mist_unlikely_below_degrees"]  # no cloud for the base estimate to be about
     limit, full, some = rules["ceiling_ft"], s["low_cloud_unlikely_above_pct"], s["low_cloud_matters_from_pct"]
     if any(bad.values()):  # as strong as the worst signal
         strength = max(_clip(x) for k, x in {
             "low_cloud": (low_cloud - full) / max(1, 100 - full), "cloud_base": (limit - base) / limit,
             "rain": rain / s["rain_unlikely_from_mm_h"] - 1, "mist": 1 - spread / s["mist_unlikely_below_degrees"],
             "wind": wind / (rules.get("max_wind_kt") or math.inf) - 1}.items() if bad[k])
+    elif damp:             # likely, but close to a coin toss
+        strength = 0
     elif cloudy:           # likely, but with cloud about: never very strong
         strength = 0.5 * min(_clip((full - low_cloud) / (full - some)), _clip((base - limit) / 1000))
     else:                  # likely, stronger the less low cloud there is
@@ -157,7 +162,7 @@ def guess(rows, start, end, rules, settings, opening=True):
             "low_cloud": low_high([h["low_cloud"] for h in hours]), "wind": low_high([h["wind_kt"] for h in hours]),
             "base": [math.floor(x(h["spread"] for h in hours) * s["cloud_base_ft_per_degree"] / 100) * 100 for x in (min, max)],
             "temp": low_high([h["temp"] for h in hours], 1), "dew": low_high([h["dew"] for h in hours], 1),
-            "strength": strength, 
+            "strength": strength, "damp": damp,
             "signals": {k: {"value": v, "state": "bad" if bad[k] else "good"} for k, v in values.items()}}
 
 

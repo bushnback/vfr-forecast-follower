@@ -123,6 +123,7 @@ const pill = ([text, tone]) => `<span class="pill ${tone}">${text}</span>`;
 const callPill = f => `<span class="pill call ${CALLS[f.call][1]}"><span>${CALLS[f.call][0]}</span> <span>(${Math.round(f.certainty * 100)}% confidence)</span></span>`;
 const number = v => v.toLocaleString("en-GB");
 const VERY_LOW = 300;  // ft: below this the estimate only means "at or near the ground"
+const DAMP = "Very damp air", DAMP_RISK = "fog or low cloud possible";
 const REASONS = {
   low_cloud: (v, l) => `low cloud covers ${v}% of the sky (over ${l}%)`,
   cloud_base: (v, l) => v < VERY_LOW ? "the air is very damp, so we expect very low cloud or fog"
@@ -199,11 +200,13 @@ function forecastFigures(list) {
   }
   if (longRange.length) {
     const all = k => longRange.flatMap(f => f[k]), rain = Math.max(...longRange.map(f => f.signals.rain.value));
+    const bases = longRange.filter(f => !f.damp).flatMap(f => f.base);  // damp parts have little cloud to estimate a base for
     // Same order as TAF and METAR: cloud, visibility, wind, temperature, dew point. Then what only this forecast has.
     text += line(`Low cloud cover ${span(all("low_cloud"), "%")}`) + `<span class="guess soft">Visibility not forecast</span>` +
       line(`Wind ${span(all("wind"), " kt")}`) + warmth(all("temp"), all("dew")) +
       line(rain ? `Rain ${longRange.length > 1 ? "up to " : ""}${rain} mm/h` : "No rain") +
-      `<span class="guess base">Our est. base ${Math.max(...all("base")) < VERY_LOW ? "near the ground" : span(all("base"), " ft")}</span>`;
+      (bases.length ? `<span class="guess base">Our est. base ${Math.max(...bases) < VERY_LOW ? "near the ground" : span(bases, " ft")}</span>` : "") +
+      (longRange.some(f => f.damp) ? `<span class="guess wrap">${DAMP}: ${DAMP_RISK}</span>` : "");
   }
   return text;
 }
@@ -228,7 +231,7 @@ function why(p, zone) {
   const row = (name, value, style = "") => `<dt${style}>${name}</dt><dd${style}>${value}</dd>`;
   const signal = (k, range) => { const x = f.signals[k]; return `<dt>${NAMES[k][0]}</dt><dd${x.state === "bad" ? ` class="badt"` : ""}>${range ? span(range, NAMES[k][1]) : number(x.value) + NAMES[k][1]}</dd>`; };
   if (f.whole_day) return "";
-  return `<dl>${signal("low_cloud", f.low_cloud)}${row("Visibility", "Not forecast", ` class="soft"`)}${signal("wind", f.wind)}${row("Temperature", span(f.temp, " °C"))}${row("Dew point", span(f.dew, " °C"))}${signal("mist")}${signal("rain")}${signal("cloud_base", f.base)}</dl>
+  return `<dl>${signal("low_cloud", f.low_cloud)}${row("Visibility", "Not forecast", ` class="soft"`)}${signal("wind", f.wind)}${row("Temperature", span(f.temp, " °C"))}${row("Dew point", span(f.dew, " °C"))}${signal("mist")}${signal("rain")}${f.damp ? row(DAMP, DAMP_RISK) : signal("cloud_base", f.base)}</dl>
     <div class="soft small">${p.trend[0].toUpperCase() + p.trend.slice(1)}</div>`;
 }
 

@@ -64,6 +64,17 @@ class Guess(unittest.TestCase):
         self.assertEqual(guess(low=0, temp=12, dew=9)["call"], "likely")
         self.assertEqual(guess(low=20, rain=1)["call"], "likely")
 
+    def test_very_damp_air_without_cloud_is_likely_but_barely(self):
+        damp = guess(low=0, temp=-0.5, dew=-0.9, wind=3.94)                     # Helsinki, 29 Dec 2026: it was not VFR
+        self.assertEqual((damp["call"], damp["damp"]), ("likely", True))
+        for days in (1, 3, 5, 7, 9):
+            self.assertLessEqual(rules.certainty(damp["strength"], days * 24), 0.55)
+        self.assertEqual(rules.certainty(damp["strength"], 5 * 24), 0.55)
+        calm = guess(low=0, temp=-0.5, dew=-0.9, wind=1)                        # the mist rule still decides
+        self.assertEqual((calm["call"], calm["damp"]), ("unlikely", True))
+        self.assertFalse(guess(low=100, temp=1, dew=0.6)["damp"])               # with cloud the base estimate says it
+        self.assertFalse(guess(low=0, temp=3, dew=2)["damp"])
+
     def test_ceiling_minimum_of_the_rule_set_matters(self):
         self.assertEqual(guess(low=60, temp=12.5, dew=8, limits=CASA)["call"], "unlikely")  # 1,800 ft base
         self.assertEqual(guess(low=60, temp=12.5, dew=8, limits=EASA)["call"], "likely")
