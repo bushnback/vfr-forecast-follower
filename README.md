@@ -97,7 +97,7 @@ To only restart the app, or to apply a changed `.env`, run the same command with
 Every hour of a forecast is judged on its own. Then a day, or a part of it, is summed up:
 
 - *Likely*: at least two hours of VFR in a row. The page lists the hours if they differ, so a good afternoon is not outvoted by a bad morning.
-- *Close call*: the same, but only if hours with the cloud close to the minimum turn out well. Close means within 20% of it, above or below, with nothing else breaking a limit. Change `close_call_within_pct` in `config.json` to move that. A close call has no percentage.
+- *Close call*: the same, but only if hours with the cloud close to the minimum turn out well. Close means within 20% of it, above or below, with nothing else breaking a limit. Change `close_call_within_pct` in `config.json` to move that. In the long-range forecast it is also a close call if low cloud covers less than 40% of the sky, but at least `close_call_from_low_cloud_pct`, with an estimated base below the minimum. A close call has no percentage.
 - *Unlikely*: neither.
 
 An hour that the forecast sends no value for takes the call of its part of the day, and then no times are shown. This is usual more than about 2.5 days ahead.

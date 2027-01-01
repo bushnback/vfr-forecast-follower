@@ -377,7 +377,7 @@ class Following(unittest.TestCase):
     @staticmethod
     def hours(calls, own=True):
         return [{"start": T0 + i * H, "end": T0 + (i + 1) * H, "call": {"L": "likely", "C": "close", "U": "unlikely"}[c], "certainty": 0.8 if c == "L" else 0.6,
-                 "near": 1400 if c == "C" else None, "own": own} for i, c in enumerate(calls)]
+                 "near": 1400 if c == "C" else None, "scattered": None, "own": own} for i, c in enumerate(calls)]
 
     def test_good_hours_are_not_outvoted(self):
         for calls, expected in (("UUUUUUULL", "likely"), ("UUUUUUUUL", "unlikely"), ("LULULULUL", "unlikely"), ("UUUUUUUCL", "close"),
@@ -397,6 +397,20 @@ class Following(unittest.TestCase):
         self.assertEqual(guess(low=60, temp=12.2, dew=8)["near"], 1600)
         self.assertIsNone(guess(low=60, temp=12.2, dew=8, rain=1.0)["near"])
         self.assertIsNone(guess(low=10, temp=12.2, dew=8)["near"])  # too little cloud for its height to matter
+
+    def test_some_low_cloud_below_the_minimum_is_a_close_call(self):
+        """Helsinki on 4 January 2027: 96% low cloud in the morning, 36% at midday, both with a low estimated base."""
+        start = CONFIG["guess"]["close_call_from_low_cloud_pct"]
+        self.assertEqual(guess(low=36, temp=-1.3, dew=-3.8, limits=EASA)["scattered"], [36, 1000])
+        self.assertIsNone(guess(low=start - 1, temp=-1.3, dew=-3.8, limits=EASA)["scattered"])
+        self.assertIsNone(guess(low=36, temp=6, dew=0, limits=EASA)["scattered"])   # high enough
+        self.assertIsNone(guess(low=96, temp=-1.3, dew=-3.8, limits=EASA)["scattered"])  # so much cloud is unlikely VFR
+        first = self.morning - 5 * 86400
+        rows = [[first + i * 6 * H + 2 * H, 96, -0.8, -2, 2.5, 0.0] for i in range(24)]
+        rows[21][1:4] = [36, -1.3, -3.8]
+        self.store.add_forecast("EFHK", "Norway", "far", first, rows)
+        stage = self.day(self.morning - H)["stages"][5]
+        self.assertEqual((stage["call"], stage["scattered"], stage["certainty"]), ("close", [36, 1000, 1500], None))
 
     def test_afternoon_window_shows_in_the_day_and_its_parts(self):
         """Helsinki on 30 December 2026: below the minimum at first, good from midday on."""

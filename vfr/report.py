@@ -94,8 +94,9 @@ class Weather:
             stop = min(t + HOUR, end)
             own = None if result.get("whole_day") else self._judge(forecast, t, stop, limits, opening and t == start)
             said = own or result
-            out.append({"start": t, "end": stop, "call": "close" if said["near"] is not None else said["call"],
-                        "certainty": said["certainty"], "near": said["near"], "own": bool(own)})
+            near, scattered = said["near"], said.get("scattered")  # a TAF says itself whether cloud is scattered
+            out.append({"start": t, "end": stop, "call": "close" if near is not None or scattered else said["call"],
+                        "certainty": said["certainty"], "near": near, "scattered": scattered, "own": bool(own)})
         return out
 
     def history(self, start, end, limits, day):

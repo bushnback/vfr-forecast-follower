@@ -59,7 +59,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog form { display: grid; g
 h3 { font-size: 14px; margin: 18px 0 4px; } .goodt { color: var(--good); } .badt { color: var(--bad); } .midt { color: var(--mid); }
 .grid .result .figures { white-space: normal; }
 .runs { margin-top: 5px; }
-.run { border-left: 3px solid; padding-left: 8px; font-size: 13px; line-height: 1.55; white-space: nowrap; } .run.good, .run.bad { background: none; }
+.run { border-left: 3px solid; padding-left: 8px; font-size: 13px; line-height: 1.55; white-space: nowrap; } .run.good, .run.mid, .run.bad { background: none; }
 td.more { cursor: pointer; } td.more:hover, td.more.pinned { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 td.more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #zoom { position: fixed; z-index: 10; width: min(720px, calc(100vw - 24px)); max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; overscroll-behavior: contain; box-sizing: border-box; background: var(--card); border: 1px solid var(--accent); border-radius: 10px; padding: 14px; box-shadow: 0 8px 30px rgb(0 0 0 / .35); }
@@ -99,7 +99,7 @@ th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 
     <div id="bookings"></div>
     <h2>Next days: forecasts</h2>
     <div id="days"></div>
-    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span>, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The call is made for each hour: <b>Likely</b> means at least two hours of VFR in a row, and the hours are listed if they differ. <b>Close call</b> means the cloud is within about 20% of the minimum, so it could go either way. Further out there is one value every six hours, so there are no times. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times are in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. The newest METAR and TAF are fetched when you open an airport, and while you look at it whenever a new METAR is due. For the newest long-range forecasts, press Update now at the top.</p>
+    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span>, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The call is made for each hour: <b>Likely</b> means at least two hours of VFR in a row, and the hours are listed if they differ. <b>Close call</b> means it could go either way: the cloud is within about 20% of the minimum, or there is only some low cloud but it is probably below the minimum. Further out there is one value every six hours, so there are no times. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times are in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. The newest METAR and TAF are fetched when you open an airport, and while you look at it whenever a new METAR is due. For the newest long-range forecasts, press Update now at the top.</p>
     <div id="past"></div>
   </section>
   <section id="analysis" hidden>
@@ -153,8 +153,16 @@ const because = f => {
   if (why.cloud_base?.[0] < VERY_LOW) delete why.mist;  // already says fog
   const list = Object.entries(why).map(([k, [v, l]]) => `<li>${REASONS[k](v, l)}</li>`);
   if (f.call === "close") {
-    const [low, high, limit] = f.near, height = low === high ? number(low) : `${number(low)}–${number(high)}`;
-    return `<div class="because"><b>Why:</b><ul><li>${f.source === "TAF" ? "cloud ceiling" : "we estimate cloud at about"} ${height} ft, close to the ${number(limit)} ft minimum</li></ul></div>`;
+    const items = [];
+    if (f.near) {
+      const [low, high, limit] = f.near, height = low === high ? number(low) : `${number(low)}–${number(high)}`;
+      items.push(`${f.source === "TAF" ? "cloud ceiling" : "we estimate cloud at about"} ${height} ft, close to the ${number(limit)} ft minimum`);
+    }
+    if (f.scattered) {
+      const [cover, height, limit] = f.scattered;
+      items.push(`some low cloud (${cover}%), and we estimate it ${height < VERY_LOW ? "near the ground" : `at about ${number(height)} ft`}, below the ${number(limit)} ft minimum`);
+    }
+    return `<div class="because"><b>Why:</b><ul>${items.map(x => `<li>${x}</li>`).join("")}</ul></div>`;
   }
   return f.call === "unlikely" && list.length ? `<div class="because"><b>Why:</b><ul>${list.join("")}</ul></div>` : ""; };
 // Whether there were two hours of VFR in a row according to the METARs, then a line for each run of VFR or other hours.

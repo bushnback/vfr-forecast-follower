@@ -107,10 +107,10 @@ def window_needed(spans):
 def outlook(hours, limit_ft):
     """Sum up a period from its hours, so that good hours are not outvoted by bad ones.
 
-    hours: dicts with start, end, call, certainty, near (a cloud height close to the minimum, or None)
-    and own (False if the forecast has no value for that hour, so that it borrows one).
+    hours: dicts with start, end, call, certainty, near (a cloud height close to the minimum, or None),
+    scattered (the amount and height of some low cloud below the minimum, or None) and own (False if the forecast has no value for that hour, so that it borrows one).
 
-    likely: VFR for at least two hours in a row. close: the same, if the hours near the minimum turn out well.
+    likely: VFR for at least two hours in a row. close: the same, if the hours that could go either way turn out well.
     unlikely: neither. The certainty is the average over the hours behind the call. A close call has none.
     """
     runs = []
@@ -124,8 +124,10 @@ def outlook(hours, limit_ft):
                  if longest([(a, b) for a, b, c in runs if c in calls]) >= needed), "unlikely")
     sure = [h["certainty"] for h in hours if h["call"] == call]
     near = [h["near"] for h in hours if h["near"] is not None]
+    scattered = [h["scattered"] for h in hours if h["scattered"]]
     return {"call": call, "certainty": None if call == "close" else _round5(sum(sure) / len(sure)) if sure else 0.5,
-            "near": [min(near), max(near), limit_ft] if near else None, "runs": runs, "hourly": all(h["own"] for h in hours)}
+            "near": [min(near), max(near), limit_ft] if near else None,
+            "scattered": [max(s[0] for s in scattered), min(s[1] for s in scattered), limit_ft] if scattered else None, "runs": runs, "hourly": all(h["own"] for h in hours)}
 
 
 def low_high(values, digits=0):
@@ -192,7 +194,10 @@ def guess(rows, start, end, rules, settings, opening=True):
               "mist": s["mist_unlikely_below_degrees"], "wind": rules.get("max_wind_kt")}
     height = values["cloud_base"]  # only the height of the cloud is in doubt: nothing else breaks a limit
     near = cloudy and not any(v for k, v in bad.items() if k != "cloud_base") and near_limit(height, limit, s.get("close_call_within_pct", CLOSE_CALL_PCT))
+    # Less cloud than that, but where it is, it is probably below the minimum.
+    scattered = s.get("close_call_from_low_cloud_pct", some) <= low_cloud < some and base < limit and not any(bad.values())
     return {"call": "unlikely" if any(bad.values()) else "likely", "near": height if near else None,
+            "scattered": [round(low_cloud), height] if scattered else None,
             "reasons": {k: [values[k], limits[k]] for k in values if bad[k]}, "times": [h["time"] for h in hours],
             "low_cloud": low_high([h["low_cloud"] for h in hours]), "wind": low_high([h["wind_kt"] for h in hours]),
             "base": [math.floor(x(h["spread"] for h in hours) * s["cloud_base_ft_per_degree"] / 100) * 100 for x in (min, max)],
