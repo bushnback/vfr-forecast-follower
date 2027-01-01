@@ -38,6 +38,7 @@
     "cloud_base_ft_per_degree": 400,
     "rain_unlikely_from_mm_h": 0.5,
     "mist_unlikely_below_degrees": 1,
-    "mist_light_wind_kt": 6
+    "mist_light_wind_kt": 6,
+    "close_call_within_pct": 20
   }
 }

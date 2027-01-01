@@ -34,7 +34,8 @@ def trend(calls):
     if len(calls) < 2:
         return "first forecast"
     if calls[-1] != calls[-2]:
-        return "improving" if calls[-1] == "likely" else "worsening"
+        better = ("unlikely", "close", "likely").index
+        return "improving" if better(calls[-1]) > better(calls[-2]) else "worsening"
     same = next((i for i, c in enumerate(reversed(calls)) if c != calls[-1]), len(calls))
     return f"steady for {same} forecasts"
 
@@ -64,7 +65,7 @@ class Weather:
     def _judge(self, forecast, start, end, limits, opening=True):
         lead = (start - forecast["taken"]) / HOUR
         if forecast["source"] == "TAF":
-            result = rules.read_taf(forecast["data"], start, end, limits) if lead <= 24 else None
+            result = rules.read_taf(forecast["data"], start, end, limits, self.settings.get("close_call_within_pct", rules.CLOSE_CALL_PCT)) if lead <= 24 else None
         else:
             result = rules.guess(forecast["data"], start, end, limits, self.settings, opening)
             if result:
@@ -86,6 +87,17 @@ class Weather:
         whole["whole_day"] = True
         return [whole], [o or whole for o in own]
 
+    def _hours(self, forecast, result, start, end, limits, opening):
+        """Judge each hour of a period. One without a value of its own takes the result for the whole period."""
+        out = []
+        for t in range(start, end, HOUR):
+            stop = min(t + HOUR, end)
+            own = None if result.get("whole_day") else self._judge(forecast, t, stop, limits, opening and t == start)
+            said = own or result
+            out.append({"start": t, "end": stop, "call": "close" if said["near"] is not None else said["call"],
+                        "certainty": said["certainty"], "near": said["near"], "own": bool(own)})
+        return out
+
     def history(self, start, end, limits, day):
         """Every forecast made for the period. Once a TAF covers it, Norway is no longer used."""
         out, has_taf = [], False
@@ -94,7 +106,7 @@ class Weather:
             result = self._split(f, [(start, end)], limits, day)[0]
             if not result:
                 continue
-            result = result[0]
+            result = {**result[0], **rules.outlook(self._hours(f, result[0], start, end, limits, start <= day[0][0]), limits["ceiling_ft"])}
             if f["source"] == "TAF" and not has_taf:
                 has_taf = True
                 out = [h for h in out if h["taken"] < f["taken"]]
@@ -119,7 +131,7 @@ class Weather:
             if f["source"] == "TAF":
                 for i, (start, end) in enumerate(periods):
                     if f["taken"] < start and (result := self._judge(f, start, end, limits)):
-                        tafs[i] = result
+                        tafs[i] = (periods[i], result, f)
             else:
                 days = (target - datetime.fromtimestamp(f["taken"], zone).date()).days
                 stage = min((c for c in columns if c >= days), default=None)
@@ -133,25 +145,29 @@ class Weather:
                 ahead = [p for p in periods if f["taken"] < p[0]]
                 results, each = self._split(f, ahead, limits, day or periods) if ahead else ([], [])
                 if len(results) > len(best):
-                    best, best_days, parts = results, days, list(zip(ahead, each))
+                    best, best_days, parts = results, days, [(p, r, f) for p, r in zip(ahead, each)]
                 if len(best) == len(periods):
                     break
             if best:
-                out[stage] = self._stage(best, best_days, parts)
+                out[stage] = self._stage(best, best_days, parts, limits, (day or periods)[0][0])
         last = min(columns)
         if tafs and (len(tafs) == len(periods) or last not in out or out[last]["days"] == 0):
-            results = [tafs[i] for i in sorted(tafs)]
+            parts = [tafs[i] for i in sorted(tafs)]
+            results = [r for _, r, _ in parts]
             days = (target - datetime.fromtimestamp(results[0]["taken"], zone).date()).days
-            out[last] = self._stage(results, days, [(periods[i], tafs[i]) for i in sorted(tafs)])
+            out[last] = self._stage(results, days, parts, limits, (day or periods)[0][0])
         return out
 
-    @staticmethod
-    def _stage(results, days, parts):
-        """parts: (period, result) for each part. Only those with values of their own are sent along."""
-        call, sure = rules.day_call([(r["call"], r["certainty"]) for r in results])
-        return {"call": call, "reasons": rules.merge_reasons(results) if call == "unlikely" else {},
-                "certainty": sure, "forecasts": results, "days": days,
-                "parts": [{"start": p[0], **r} for p, r in parts if not r.get("whole_day")],
+    def _stage(self, results, days, parts, limits, opening):
+        """parts: (period, result, forecast) for each part. Only those with values of their own are sent along.
+
+        The day is summed up from the same hours as its parts, so it never says less than they do.
+        """
+        hours = [self._hours(f, r, start, end, limits, start <= opening) for (start, end), r, f in parts]
+        whole = rules.outlook([h for part in hours for h in part], limits["ceiling_ft"])
+        return {**whole, "reasons": rules.merge_reasons(results) if whole["call"] == "unlikely" else {},
+                "forecasts": results, "days": days,
+                "parts": [{**r, "start": p[0], **rules.outlook(h, limits["ceiling_ft"])} for (p, r, _), h in zip(parts, hours) if not r.get("whole_day")],
                 "source": results[0]["source"], "issued": max(r["issued"] for r in results)}
 
     def observed(self, start, end, limits, opening=True):
@@ -288,7 +304,9 @@ def bookings_view(store, config, bookings, now):
 
 
 def analysis(store, config, now, airport="", rules_name="", bookings=None):
-    """For each stage (days before), how VFR the days turned out for each kind of call.
+    """For each stage (days before), how often there was a VFR window after each kind of call.
+
+    A window is two hours in a row, as in the forecasts. Close calls promise nothing, so they are neither right nor wrong.
 
     bookings: only judge these followed slots, not every day.
     """
@@ -310,7 +328,7 @@ def analysis(store, config, now, airport="", rules_name="", bookings=None):
                     cases.append((code, periods, config["rules"][rules_name or place["rules"]]))
                 day += timedelta(days=1)
     counts, table, cache = dict.fromkeys(("vfr", "partly", "not_vfr", "no_data"), 0), {}, {}
-    right, mostly = {}, 0
+    right, with_window = {}, 0
     sureness = {name: {"total": 0, "right": 0} for name in ("Under 65%", "65–75%", "80% or more")}
     for code, periods, limits in cases:
         if periods[-1][1] > now:
@@ -323,23 +341,25 @@ def analysis(store, config, now, airport="", rules_name="", bookings=None):
         counts[result["result"]] += 1
         if result["result"] == "no_data":
             continue
-        share = result["good"] / result["total"]
-        was_vfr = share > 0.5  # like the forecast for a day: what most of it was
-        mostly += was_vfr
         zone = config["airports"][code]["tz"]
+        actual = cache[code].vfr_hours(periods[0][0], periods[-1][1], limits, zone, now)["periods"]
+        window = bool(actual) and rules.longest([(a, b) for a, b, good in actual if good]) >= rules.window_needed([(a, b) for a, b, _ in actual])
+        with_window += window
         for stage, said in cache[code].stages(periods, zone, limits, config["forecast_columns"],
                                                flying_day(config["airports"][code], periods[0][0], config)).items():
-            cell = table.setdefault(stage, {}).setdefault(said["call"], {"total": 0, "share": 0})
+            cell = table.setdefault(stage, {}).setdefault(said["call"], {"total": 0, "windows": 0})
             cell["total"] += 1
-            cell["share"] += share
+            cell["windows"] += window
+            if said["call"] == "close":
+                continue
             row = right.setdefault(stage, {"total": 0, "right": 0})
             row["total"] += 1
-            correct = (said["call"] == "likely") == was_vfr
+            correct = (said["call"] == "likely") == window
             row["right"] += correct
             sure = said["certainty"]
             group = sureness["80% or more" if sure > 0.775 else "65–75%" if sure > 0.625 else "Under 65%"]
             group["total"] += 1
             group["right"] += correct
-    return {"counts": counts, "judged": sum(counts.values()) - counts["no_data"], "mostly_vfr": mostly,
+    return {"counts": counts, "judged": sum(counts.values()) - counts["no_data"], "with_window": with_window,
             "sureness": [{"said": k, **v} for k, v in sureness.items() if v["total"]],
-            "stages": [{"stage": k, "calls": table[k], **right[k]} for k in config["forecast_columns"] if k in table]}
+            "stages": [{"stage": k, "calls": table[k], **right.get(k, {"total": 0, "right": 0})} for k in config["forecast_columns"] if k in table]}

@@ -205,7 +205,7 @@ class Following(unittest.TestCase):
         return [{**metar(**changes), "icaoId": "EFHK", "obsTime": self.morning + i * 1800 + 1200} for i in range(6)]
 
     def test_history_builds_up_and_taf_takes_over(self):
-        self.save(5, low=90, temp=12, dew=9)
+        self.save(5, low=90, temp=12, dew=10)
         self.save(3)
         t = taf(group(0, 24, vis=1))
         self.store.add_forecast("EFHK", "TAF", "a", self.morning - 5 * H, t)
@@ -264,11 +264,11 @@ class Following(unittest.TestCase):
         self.assertEqual((booking["verdict"]["result"], booking["latest"]["call"]), ("vfr", "likely"))
         out = report.analysis(self.store, CONFIG, now, bookings=[slot])
         self.assertEqual((out["counts"]["vfr"], out["judged"]), (1, 1))
-        self.assertEqual(out["stages"], [{"stage": 5, "calls": {"likely": {"total": 1, "share": 1}}, "total": 1, "right": 1}])
+        self.assertEqual(out["stages"], [{"stage": 5, "calls": {"likely": {"total": 1, "windows": 1}}, "total": 1, "right": 1}])
         self.assertEqual(sum(x["total"] for x in out["sureness"]), 1)
 
     def test_columns_then_the_result(self):
-        self.save(5, low=90, temp=12, dew=9)
+        self.save(5, low=90, temp=12, dew=10)
         self.save(4)  # the 5-day column keeps its earliest day
         self.save(6)  # nearest column above: 7
         self.save(1)  # replaced by the TAF, which covers the whole day
@@ -282,7 +282,7 @@ class Following(unittest.TestCase):
         out = report.analysis(self.store, CONFIG, now, "EFHK")
         first = next(c for c in out["stages"] if c["stage"] == 7)
         self.assertEqual(out["counts"]["partly"], 1)
-        self.assertAlmostEqual(first["calls"]["likely"]["share"], 10 / 14)
+        self.assertEqual((first["calls"]["likely"], first["right"], out["with_window"]), ({"total": 1, "windows": 1}, 1, 1))
 
     def test_a_half_fetched_day_is_not_finished(self):
         self.save(1)
@@ -374,10 +374,59 @@ class Following(unittest.TestCase):
             self.assertIsNone(report.current_taf(store, "EFHK", T0 + 24 * H))
             self.assertIsNone(report.current_taf(store, "YSSY", T0 + 8 * H))
 
-    def test_day_follows_most_of_its_parts(self):
-        self.assertEqual(rules.day_call([("likely", 0.9), ("likely", 0.8), ("unlikely", 0.6)]), ("likely", 0.7))
-        self.assertEqual(rules.day_call([("unlikely", 0.6), ("likely", 0.9)]), ("unlikely", 0.5))
-        self.assertEqual(rules.day_call([]), (None, None))
+    @staticmethod
+    def hours(calls, own=True):
+        return [{"start": T0 + i * H, "end": T0 + (i + 1) * H, "call": {"L": "likely", "C": "close", "U": "unlikely"}[c], "certainty": 0.8 if c == "L" else 0.6,
+                 "near": 1400 if c == "C" else None, "own": own} for i, c in enumerate(calls)]
+
+    def test_good_hours_are_not_outvoted(self):
+        for calls, expected in (("UUUUUUULL", "likely"), ("UUUUUUUUL", "unlikely"), ("LULULULUL", "unlikely"), ("UUUUUUUCL", "close"),
+                                ("CCCCCCCCC", "close"), ("LLLLLLLLL", "likely"), ("UUUUUUUUU", "unlikely"), ("L", "likely")):
+            self.assertEqual(rules.outlook(self.hours(calls), 1500)["call"], expected, calls)
+        out = rules.outlook(self.hours("UCCLLL"), 1500)
+        self.assertEqual(out["runs"], [[T0, T0 + H, "unlikely"], [T0 + H, T0 + 3 * H, "close"], [T0 + 3 * H, T0 + 6 * H, "likely"]])
+        self.assertEqual((out["certainty"], out["near"], out["hourly"]), (0.8, [1400, 1400, 1500], True))
+        self.assertIsNone(rules.outlook(self.hours("CCC"), 1500)["certainty"])
+        self.assertFalse(rules.outlook(self.hours("LLL", own=False), 1500)["hourly"])
+
+    def test_close_call_is_only_about_the_cloud_height(self):
+        def near(ceiling, vis="6+"):
+            return rules.read_taf(taf(group(0, 24, vis=vis, clouds=[("BKN", ceiling)])), T0 + 9 * H, T0 + 12 * H, EASA)["near"]
+        self.assertEqual([near(c) for c in (1100, 1200, 1400, 1500, 1700, 1800)], [None, 1200, 1400, 1500, 1700, None])
+        self.assertIsNone(near(1400, vis=1))  # the visibility breaks a limit as well
+        self.assertEqual(guess(low=60, temp=12.2, dew=8)["near"], 1600)
+        self.assertIsNone(guess(low=60, temp=12.2, dew=8, rain=1.0)["near"])
+        self.assertIsNone(guess(low=10, temp=12.2, dew=8)["near"])  # too little cloud for its height to matter
+
+    def test_afternoon_window_shows_in_the_day_and_its_parts(self):
+        """Helsinki on 30 December 2026: below the minimum at first, good from midday on."""
+        first = (self.morning - T0) // H  # the day is 09:00-18:00
+        self.store.add_forecast("EFHK", "TAF", "a", self.morning - H, taf(group(first - 2, first + 4, clouds=[("BKN", 800)]), group(first + 4, 30, "FM"), end=30))
+        self.store.add_metars([{**metar(clouds=[("BKN", 800)] if i < 8 else []), "icaoId": "EFHK", "obsTime": self.morning + i * 1800} for i in range(20)])
+        now = self.morning + 10 * H
+        stage = self.day(now)["stages"][1]
+        self.assertEqual(stage["call"], "likely")
+        self.assertEqual([(b - a) // H for a, b, _ in stage["runs"]], [4, 5])
+        self.assertEqual([p["call"] for p in stage["parts"]], ["unlikely", "likely", "likely"])  # midday: one bad hour, then two good ones
+        self.assertEqual(self.day(now)["parts"][1]["latest"]["call"], "likely")  # a followed slot says the same
+        out = report.analysis(self.store, CONFIG, now, "EFHK")
+        self.assertEqual((out["with_window"], out["stages"][0]["right"]), (1, 1))
+
+    def test_close_calls_are_neither_right_nor_wrong(self):
+        self.store.add_forecast("EFHK", "TAF", "a", self.morning - H, taf(group(0, 24, clouds=[("BKN", 1400)])))
+        self.store.add_metars([{**metar(), "icaoId": "EFHK", "obsTime": self.morning + i * 1800} for i in range(20)])
+        out = report.analysis(self.store, CONFIG, self.morning + 10 * H, "EFHK")
+        self.assertEqual(out["stages"], [{"stage": 1, "calls": {"close": {"total": 1, "windows": 1}}, "total": 0, "right": 0}])
+        self.assertEqual(out["sureness"], [])
+
+    def test_six_hourly_forecast_gives_no_times(self):
+        first = self.morning - 7 * 86400
+        self.store.add_forecast("EFHK", "Norway", "far", first, [[first + i * 6 * H + 2 * H, 10, 20, 8, 3, 0.0] for i in range(32)])
+        stage = self.day(self.morning - H)["stages"][7]
+        self.assertEqual((stage["call"], stage["hourly"]), ("likely", False))
+
+    def test_trend_knows_close_calls(self):
+        self.assertEqual([report.trend(x) for x in (["unlikely", "close"], ["likely", "close"], ["close", "likely"])], ["improving", "worsening", "improving"])
 
     def test_certainty_grows_with_clear_signals_and_shrinks_with_days_ahead(self):
         clear, cloudy = guess(low=0)["strength"], guess(low=60)["strength"]

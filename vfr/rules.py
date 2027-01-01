@@ -11,6 +11,8 @@ METRES_PER_SM = 1609.344
 KT_PER_MS = 1.943844
 VIS_TOLERANCE_M = 20  # reports are rounded: 5000 m arrives as 3.11 statute miles
 NO_CEILING = math.inf
+WINDOW = 2 * 3600     # this much VFR in a row is worth flying
+CLOSE_CALL_PCT = 20  # a ceiling this close to the minimum could go either way, unless config.json says otherwise
 
 
 # ---------------------------------------------------------------- early guess
@@ -82,17 +84,48 @@ def certainty(strength, lead_hours):
     return _round5(0.5 + (0.05 + 0.4 * strength) * fade)
 
 
-def day_call(calls):
-    """Sum up a whole day from (call, certainty) of its parts.
+def near_limit(height, limit, within_pct):
+    """Is this cloud height so close to the minimum that it could go either way?"""
+    return limit * (100 - within_pct) <= height * 100 < limit * (100 + within_pct)
 
-    The day gets the call that most of its parts get; a tie is unlikely, to be cautious.
-    Certainty is the average over the parts, counting parts that disagree against it.
+
+def longest(spans):
+    """The longest time without a break in (start, end) spans that are in order."""
+    best = length = 0
+    last = None
+    for start, end in spans:
+        length = end - start + (length if start == last else 0)
+        best, last = max(best, length), end
+    return best
+
+
+def window_needed(spans):
+    """How much VFR in a row makes a period worth flying: two hours, or all of a shorter one."""
+    return min(WINDOW, sum(end - start for start, end in spans))
+
+
+def outlook(hours, limit_ft):
+    """Sum up a period from its hours, so that good hours are not outvoted by bad ones.
+
+    hours: dicts with start, end, call, certainty, near (a cloud height close to the minimum, or None)
+    and own (False if the forecast has no value for that hour, so that it borrows one).
+
+    likely: VFR for at least two hours in a row. close: the same, if the hours near the minimum turn out well.
+    unlikely: neither. The certainty is the average over the hours behind the call. A close call has none.
     """
-    if not calls:
-        return None, None
-    call = "likely" if sum(c == "likely" for c, _ in calls) > len(calls) / 2 else "unlikely"
-    average = sum(sure if c == call else 1 - sure for c, sure in calls) / len(calls)
-    return call, max(0.5, _round5(average))
+    runs = []
+    for h in hours:
+        if runs and runs[-1][1:] == [h["start"], h["call"]]:
+            runs[-1][1] = h["end"]
+        else:
+            runs.append([h["start"], h["end"], h["call"]])
+    needed = window_needed([(h["start"], h["end"]) for h in hours])
+    call = next((name for name, calls in (("likely", ("likely",)), ("close", ("likely", "close")))
+                 if longest([(a, b) for a, b, c in runs if c in calls]) >= needed), "unlikely")
+    sure = [h["certainty"] for h in hours if h["call"] == call]
+    near = [h["near"] for h in hours if h["near"] is not None]
+    return {"call": call, "certainty": None if call == "close" else _round5(sum(sure) / len(sure)) if sure else 0.5,
+            "near": [min(near), max(near), limit_ft] if near else None, "runs": runs, "hourly": all(h["own"] for h in hours)}
 
 
 def low_high(values, digits=0):
@@ -157,7 +190,9 @@ def guess(rows, start, end, rules, settings, opening=True):
               "rain": round(rain, 1), "mist": round(spread, 1), "wind": round(wind)}
     limits = {"low_cloud": full, "cloud_base": limit, "rain": s["rain_unlikely_from_mm_h"],
               "mist": s["mist_unlikely_below_degrees"], "wind": rules.get("max_wind_kt")}
-    return {"call": "unlikely" if any(bad.values()) else "likely",
+    height = values["cloud_base"]  # only the height of the cloud is in doubt: nothing else breaks a limit
+    near = cloudy and not any(v for k, v in bad.items() if k != "cloud_base") and near_limit(height, limit, s.get("close_call_within_pct", CLOSE_CALL_PCT))
+    return {"call": "unlikely" if any(bad.values()) else "likely", "near": height if near else None,
             "reasons": {k: [values[k], limits[k]] for k in values if bad[k]}, "times": [h["time"] for h in hours],
             "low_cloud": low_high([h["low_cloud"] for h in hours]), "wind": low_high([h["wind_kt"] for h in hours]),
             "base": [math.floor(x(h["spread"] for h in hours) * s["cloud_base_ft_per_degree"] / 100) * 100 for x in (min, max)],
@@ -216,7 +251,7 @@ def worst_values(reports):
     return {"visibility_m": pick(min, 0), "ceiling_ft": pick(min, 1), "wind_kt": pick(max, 2), "gust_kt": pick(max, 3)}
 
 
-def read_taf(taf, start, end, rules):
+def read_taf(taf, start, end, rules, close_call_pct=CLOSE_CALL_PCT):
     """Judge a decoded TAF by its main forecast. None if it does not cover the whole period."""
     if taf["validTimeFrom"] > start or taf["validTimeTo"] < end:
         return None
@@ -279,7 +314,8 @@ def read_taf(taf, start, end, rules):
     against = {"ceiling": ("ceiling_ft", "ceiling_ft"), "visibility": ("visibility_m", "visibility_m"),
                "wind": ("wind_kt", "max_wind_kt"), "gusts": ("gust_kt", "max_gust_kt")}
     reasons = {k: [worst[v], rules[limit]] for k, (v, limit) in against.items() if k in main_broken}
-    return {"call": call, "reasons": reasons, "certainty": _round5(sure), "broken": main_broken, "temporary": periods, "raw": taf["rawTAF"], **worst}
+    near = not set(main_broken) - {"ceiling"} and near_limit(ceiling, rules["ceiling_ft"], close_call_pct)
+    return {"call": call, "near": ceiling if near else None, "reasons": reasons, "certainty": _round5(sure), "broken": main_broken, "temporary": periods, "raw": taf["rawTAF"], **worst}
 
 
 def verdict(metars, rules):

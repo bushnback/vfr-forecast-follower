@@ -99,7 +99,7 @@ th { font-size: 13px; color: var(--soft); font-weight: 600; } code { font-size: 
     <div id="bookings"></div>
     <h2>Next days: forecasts</h2>
     <div id="days"></div>
-    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span>, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times are in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. The newest METAR and TAF are fetched when you open an airport, and while you look at it whenever a new METAR is due. For the newest long-range forecasts, press Update now at the top.</p>
+    <p class="soft small">Each column is what was forecast that many days before. Live forecasts reach about 9 days; loaded history goes to 10. The 1-day column shows the TAF once it covers the day. Figures cover the flying day (<span id="hours"></span>, airport time). They are only the values the forecast sends: a range if it sends several, one figure if it sends one. Further out it only covers some parts of the day. Hover over a forecast, or over the actual weather, to see morning, midday and afternoon where it has them. Click to keep it open. Low cloud cover is received data: how much of the sky low cloud covers, not the chance of it. “0–32%” means the lowest hour was 0% and the highest 32%. Figures in <i>italics</i> are not in the forecast: the app estimates the cloud base from temperature and dew point, and this is weakest at 7–10 days. Long-range forecasts have no visibility. The call is made for each hour: <b>Likely</b> means at least two hours of VFR in a row, and the hours are listed if they differ. <b>Close call</b> means the cloud is within about 20% of the minimum, so it could go either way. Further out there is one value every six hours, so there are no times. The percentage is how sure the app is, by its own estimate: 50% is a coin toss. Actual weather is from METAR. Its VFR times are in whole hours: an hour counts if it was VFR for more than half of it. Forecasts are fetched every <span id="every"></span> hours and METARs every <span id="metar-every"></span>. The newest METAR and TAF are fetched when you open an airport, and while you look at it whenever a new METAR is due. For the newest long-range forecasts, press Update now at the top.</p>
     <div id="past"></div>
   </section>
   <section id="analysis" hidden>
@@ -126,11 +126,15 @@ A planning aid only. It judges the airport, not your route or nearby terrain. Ge
 <script>
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const CALLS = { likely: ["Likely VFR", "good"], unlikely: ["Unlikely VFR", "bad"] };
+const CALLS = { likely: ["Likely VFR", "good"], close: ["Close call", "mid"], unlikely: ["Unlikely VFR", "bad"] };
 const VERDICTS = { vfr: ["Was VFR", "good"], partly: ["Partly VFR", "mid"], not_vfr: ["Not VFR", "bad"], no_data: ["No METARs", ""] };
 const NAMES = { low_cloud: ["Low cloud cover", "%"], cloud_base: ["<i>Our est. cloud base</i>", " ft"], rain: ["Rain", " mm/h"], mist: ["Smallest gap", " °C"], wind: ["Wind", " kt"] };
 const pill = ([text, tone]) => `<span class="pill ${tone}">${text}</span>`;
-const callPill = f => `<span class="pill call ${CALLS[f.call][1]}"><span>${CALLS[f.call][0]}</span> <span>(${Math.round(f.certainty * 100)}% confidence)</span></span>`;
+// The call, then a line for each run of hours if they differ. Without a value for every hour there are no times to give.
+const callPill = f => `<span class="pill call ${CALLS[f.call][1]}"><span>${CALLS[f.call][0]}</span>${f.certainty === null ? "" : ` <span>(${Math.round(f.certainty * 100)}% confidence)</span>`}</span>` +
+  (f.hourly && f.runs.length > 1 ? `<div class="runs">${f.runs.map(([a, b, call]) => `<div class="run ${CALLS[call][1]}">${clock(a, zoneNow)}–${clock(b, zoneNow)} ${RUNS[call]}</div>`).join("")}</div>` : "");
+const RUNS = { likely: "Likely", close: "Close call", unlikely: "Unlikely" };
+const WINDOW = 2 * 3600;  // the same as in rules.py: this much VFR in a row is worth flying
 const number = v => v.toLocaleString("en-GB");
 const VERY_LOW = 300;  // ft: below this the estimate only means "at or near the ground"
 const DAMP = "Very damp air", DAMP_RISK = "fog or low cloud possible";
@@ -148,8 +152,12 @@ const because = f => {
   const why = { ...f.reasons };
   if (why.cloud_base?.[0] < VERY_LOW) delete why.mist;  // already says fog
   const list = Object.entries(why).map(([k, [v, l]]) => `<li>${REASONS[k](v, l)}</li>`);
+  if (f.call === "close") {
+    const [low, high, limit] = f.near, height = low === high ? number(low) : `${number(low)}–${number(high)}`;
+    return `<div class="because"><b>Why:</b><ul><li>${f.source === "TAF" ? "cloud ceiling" : "we estimate cloud at about"} ${height} ft, close to the ${number(limit)} ft minimum</li></ul></div>`;
+  }
   return f.call === "unlikely" && list.length ? `<div class="because"><b>Why:</b><ul>${list.join("")}</ul></div>` : ""; };
-// What most of the time was like according to the METARs, then a line for each run of VFR or other hours.
+// Whether there were two hours of VFR in a row according to the METARs, then a line for each run of VFR or other hours.
 // If it was the same throughout there is one label, without times for part of a day.
 function vfrPills(v, zone, part) {
   if (!v?.hours) return none("Not yet");
@@ -157,11 +165,12 @@ function vfrPills(v, zone, part) {
     const [from, to] = [v.periods[0][0], v.periods.at(-1)[1]], name = v.good ? "VFR" : "Not VFR";
     return pill([part ? name : `${name} ${clock(from, zone)}–${clock(to, zone)}`, v.good ? "good" : "bad"]);
   }
-  const most = 2 * v.good - v.hours;
-  return pill(most > 0 ? ["Mostly VFR", "good"] : most < 0 ? ["Mostly not VFR", "bad"] : ["VFR half the time", "mid"]) +
+  const window = v.periods.some(([a, b, good]) => good && b - a >= Math.min(WINDOW, v.hours * 3600));
+  return pill(window ? ["Had a VFR window", "good"] : ["VFR under 2 hours", "mid"]) +
     `<div class="runs">${v.periods.map(([a, b, good]) => `<div class="run ${good ? "good" : "bad"}">${clock(a, zone)}–${clock(b, zone)} ${good ? "VFR" : "Not VFR"}</div>`).join("")}</div>`;
 }
 const none = text => `<span class="soft small">${text}</span>`;
+let zoneNow = "UTC";  // of the airport whose calls are being drawn
 let zoomed = null, listed, question, state, code, current, taf, days = [], open = new Set(), openSlot = null;
 
 const when = (t, zone, opts) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, ...opts }).format(t * 1000);
@@ -293,7 +302,7 @@ function resultCell(d) {
 }
 
 function grid(list) {
-  const zone = state.airports[code].tz, stages = state.columns;
+  const zone = zoneNow = state.airports[code].tz, stages = state.columns;
   const head = stages.map(k => `<th scope="col">${daysName(k)}<br><span class="soft">${k === stages.at(-1) ? "TAF" : "Forecast"}</span></th>`).join("");
   return `<div class="grid" tabindex="0"><table><thead><tr><th class="date">Date</th>${head}<th class="result">Actual weather<br><span class="soft">METAR</span></th></tr></thead><tbody>${list.map(d => {
     const key = `${code} ${d.date}`;
@@ -308,7 +317,7 @@ function grid(list) {
 
 // Morning, midday and afternoon of one forecast, or of the actual weather: hover to look, click to keep it open.
 function showZoom(cell, pin) {
-  const [date, what] = cell.dataset.zoom.split(","), d = days.find(x => x.date === date), zone = state.airports[code].tz;
+  const [date, what] = cell.dataset.zoom.split(","), d = days.find(x => x.date === date), zone = zoneNow = state.airports[code].tz;
   const f = d?.stages[what], actual = what === "actual";
   if (!d || !f && !actual) return;
   hideZoom();
@@ -363,7 +372,8 @@ function stageText(f, start, zone) {
 }
 // A followed slot: a short row with the calls, replaced when opened by each forecast's own figures above the call made from them, then what really happened.
 function bookingRow(b) {
-  const a = state.airports[b.airport] || { name: b.airport, tz: "UTC" }, v = b.verdict, first = b.when_booked, now = b.latest;
+  const a = state.airports[b.airport] || { name: b.airport, tz: "UTC" }; zoneNow = a.tz;
+  const v = b.verdict, first = b.when_booked, now = b.latest;
   const column = (title, sub, content) => `<div class="cell"><b>${title}</b><div class="soft small">${sub}</div>${content}</div>`;
   const forecast = (title, f, extra = "") => !f ? column(title, "", none("No forecast yet")) :
     column(title, `<span class="stage">${stageText(f, b.start, a.tz)}</span>${f.source === "TAF" ? "TAF" : "Long-range"}, issued ${dayName(f.issued, a.tz)}, ${clock(f.issued, a.tz)}`,
@@ -455,12 +465,12 @@ async function showAnalysis() {
   $("judge").disabled = $("only").value === "bookings";
   if (!r.judged) { $("results").innerHTML = `<h2>Results</h2><div class="empty">Nothing finished yet. Results appear once a followed day has passed and its METARs are in.</div>`; return; }
   const unit = $("only").value ? "slots" : "days";
-  const cell = x => x ? `${Math.round(100 * x.share / x.total)}% <span class="soft small">(${x.total} ${unit})</span>` : none("–");
-  $("results").innerHTML = `<h2>${c.vfr} of ${r.judged} ${unit} were VFR throughout</h2>
-    <p>${c.partly} partly VFR, ${c.not_vfr} not VFR at all${c.no_data ? `, ${c.no_data} without METARs (not counted)` : ""}.</p>
-    <h2>How the forecasts turned out</h2><p class="soft small">A forecast is right if it said “likely” and most of the METARs were VFR, or “unlikely” and most were not. For comparison, giving the same answer every time would have been right ${Math.round(100 * Math.max(r.mostly_vfr, r.judged - r.mostly_vfr) / r.judged)}% of the time.${r.judged < 30 ? " This is still a small sample, so treat it as an early hint." : ""}</p>
-    <div class="scroll"><table><tr><th>Forecast</th><th>Right</th>${Object.values(CALLS).map(x => `<th>VFR time when it said ${x[0].toLowerCase().replace(" vfr", "")}</th>`).join("")}</tr>${r.stages.map(d =>
-      `<tr><td>${daysName(d.stage)}</td><td><b>${Math.round(100 * d.right / d.total)}%</b> <span class="soft small">(${d.right} of ${d.total})</span></td>${Object.keys(CALLS).map(k => `<td>${cell(d.calls[k])}</td>`).join("")}</tr>`).join("")}</table></div>
+  const cell = x => x ? `${Math.round(100 * x.windows / x.total)}% <span class="soft small">(${x.windows} of ${x.total} ${unit})</span>` : none("–");
+  $("results").innerHTML = `<h2>${r.with_window} of ${r.judged} ${unit} had a VFR window</h2>
+    <p>${c.vfr} were VFR throughout, ${c.partly} partly VFR, ${c.not_vfr} not VFR at all${c.no_data ? `, ${c.no_data} without METARs (not counted)` : ""}.</p>
+    <h2>How the forecasts turned out</h2><p class="soft small">A VFR window is at least two hours of VFR in a row. A forecast is right if it said “likely” and there was a window, or “unlikely” and there was none. A close call is neither, so it is counted on its own. For comparison, giving the same answer every time would have been right ${Math.round(100 * Math.max(r.with_window, r.judged - r.with_window) / r.judged)}% of the time.${r.judged < 30 ? " This is still a small sample, so treat it as an early hint." : ""}</p>
+    <div class="scroll"><table><tr><th>Forecast</th><th>Right</th>${Object.values(CALLS).map(x => `<th>VFR window when it said ${x[0].toLowerCase().replace(" vfr", "")}</th>`).join("")}</tr>${r.stages.map(d =>
+      `<tr><td>${daysName(d.stage)}</td><td><b>${d.total ? Math.round(100 * d.right / d.total) : 0}%</b> <span class="soft small">(${d.right} of ${d.total})</span></td>${Object.keys(CALLS).map(k => `<td>${cell(d.calls[k])}</td>`).join("")}</tr>`).join("")}</table></div>
     <h2>Can you trust the percentages?</h2><p class="soft small">The percentage is the app's own estimate, from how clear-cut the signals are and how far ahead it is. “Right” should come out close to what was said.</p>
     <div class="scroll"><table><tr><th>When it said</th><th>Right</th></tr>${r.sureness.map(x => `<tr><td>${x.said}</td><td><b>${Math.round(100 * x.right / x.total)}%</b> <span class="soft small">(${x.right} of ${x.total} forecasts)</span></td></tr>`).join("")}</table></div>`;
 }

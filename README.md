@@ -94,12 +94,20 @@ To only restart the app, or to apply a changed `.env`, run the same command with
 
 ## How it decides
 
-Every forecast is either *likely* or *unlikely* VFR.
+Every hour of a forecast is judged on its own. Then a day, or a part of it, is summed up:
+
+- *Likely*: at least two hours of VFR in a row. The page lists the hours if they differ, so a good afternoon is not outvoted by a bad morning.
+- *Close call*: the same, but only if hours with the cloud close to the minimum turn out well. Close means within 20% of it, above or below, with nothing else breaking a limit. Change `close_call_within_pct` in `config.json` to move that. A close call has no percentage.
+- *Unlikely*: neither.
+
+An hour that the forecast sends no value for takes the call of its part of the day, and then no times are shown. This is usual more than about 2.5 days ahead.
+
+The rules for one hour, or for a part with a single value:
 
 - **Long-range forecast**, from the worst value sent for the period. *Unlikely* if low cloud is 40% or more with an estimated base below the ceiling limit, or with steady rain; if the air is almost saturated with little wind (mist); or if the wind is above a personal limit. Otherwise *likely*. The forecast has no visibility or cloud base, so the base is estimated as (temperature − dew point) × 400 ft. With less than 40% low cloud there is little for that estimate to describe, so almost saturated air is shown as *Very damp air: fog or low cloud possible* instead. If there is too much wind for the mist rule, the call stays *likely* but with a confidence of about 55% at most. Heavy low cloud with a base above the limit is *likely*; to make it *unlikely* on amount alone, lower `low_cloud_unlikely_above_pct` in `config.json` from 100 (off), for example to 75. It is hourly for about 2.5 days and then has one value every 6 hours. Only values that were sent are used: one value is shown as one value, several as a range, and nothing is filled in between. A value on the boundary between two parts belongs to the part that ends there. A part of the day without a value of its own is left out. A followed slot on such a part follows the call for the whole day, labelled as such. Loaded history is cut back to the same steps.
 - **Percentage**: how sure the app is, by its own estimate; 50% is a coin toss. For the long-range forecast it comes from how clear-cut the signals are, and shrinks with days ahead. For a TAF it depends on how far the main forecast is from the limits, and drops with TEMPO or PROB periods. The Analysis tab compares it with how often the calls were right.
 - **TAF**. The main forecast decides. TEMPO and PROB periods below the limits are shown as a note.
-- **Whole day**: whichever call most of its parts get. A tie is *unlikely*.
+- **Analysis**: a *likely* is right if there really were two hours of VFR in a row, and an *unlikely* if there were not. Close calls are counted on their own.
 - **METAR**. *VFR* only if every report in the period meets the limits; *partly* if some do.
 
 Cloud heights are above the airfield. Terrain and route are not considered. This is a planning aid, not a weather briefing.
